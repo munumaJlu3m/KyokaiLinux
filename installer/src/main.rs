@@ -194,14 +194,24 @@ fn handle_key(app: &mut App, code: KeyCode, mods: KeyModifiers) {
     }
 }
 
+fn spawn_mirror_probe() -> Receiver<Vec<mirror::RankedMirror>> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let candidates = mirror::collect_candidates();
+        let top = mirror::rank_mirrors(&candidates, 5);
+        let _ = tx.send(top);
+    });
+    rx
+}
+
 fn spawn_installer(app: &mut App) -> Receiver<InstallMessage> {
     let (tx, rx) = mpsc::channel();
     let cfg = app.config.clone();
     let probe = app.probe.clone();
     let dry_run = app.dry_run;
     let cancel = app.cancel_flag.clone();
+    let mut rollback = std::mem::take(&mut app.rollback);
     thread::spawn(move || {
-        let mut rollback = RollbackStack::new();
         let tx_prog = tx.clone();
         let tx_log = tx.clone();
         let mut on_progress = |p: f64, stage: String| {
@@ -227,7 +237,7 @@ fn spawn_installer(app: &mut App) -> Receiver<InstallMessage> {
             };
             let _ = rollback.rollback_all(dry_run, &mut rb_log);
         }
-        let _ = tx.send(InstallMessage::Finished(result));
+        let _ = tx.send(InstallMessage::Finished(result, rollback));
     });
     rx
 }
@@ -251,7 +261,7 @@ fn run_recover_cli() -> io::Result<()> {
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version" || a == "-V") {
-        println!("{} installer 1.0.0", OS_NAME);
+        println!("{} installer {}", OS_NAME, env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     if args.iter().any(|a| a == "--plan") {
@@ -279,8 +289,21 @@ fn main() -> io::Result<()> {
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
     let mut install_rx: Option<Receiver<InstallMessage>> = None;
+    let mut mirror_rx: Option<Receiver<Vec<mirror::RankedMirror>>> = None;
     let res = (|| -> io::Result<()> {
         loop {
+            if app.start_mirror_probe_requested {
+                app.start_mirror_probe_requested = false;
+                mirror_rx = Some(spawn_mirror_probe());
+            }
+            if let Some(rx) = &mirror_rx
+                && let Ok(list) = rx.try_recv()
+            {
+                app.mirror_options = list;
+                app.mirror_probing = false;
+                app.mirrors_probed = true;
+                mirror_rx = None;
+            }
             if app.start_install_requested {
                 app.start_install_requested = false;
                 install_rx = Some(spawn_installer(&mut app));
@@ -295,11 +318,13 @@ fn main() -> io::Result<()> {
                         InstallMessage::Log(line) => {
                             app.install_logs.push(line);
                         }
-                        InstallMessage::Finished(result) => {
+                        InstallMessage::Finished(result, returned_rb) => {
+                            app.rollback = returned_rb;
                             match result {
                                 Ok(()) => {
                                     app.install_done_ok = true;
                                     app.install_progress = 1.0;
+                                    app.done_cursor = 0;
                                 }
                                 Err(e) => {
                                     if !app.install_cancelled {
@@ -339,16 +364,16 @@ fn main() -> io::Result<()> {
                     if let Err(e) = cfdisk::launch_cfdisk(&disk_path) {
                         app.modal = Some(Modal::ErrorBanner(e));
                     }
+                    let _ = terminal.clear();
                     app.refresh_probe(probe_system());
                 }
             }
             terminal.draw(|f| ui::draw(f, &app))?;
-            if event::poll(Duration::from_millis(80))? {
-                if let Event::Key(key) = event::read()? {
-                    if key.kind == KeyEventKind::Press {
-                        handle_key(&mut app, key.code, key.modifiers);
-                    }
-                }
+            if event::poll(Duration::from_millis(80))?
+                && let Event::Key(key) = event::read()?
+                && key.kind == KeyEventKind::Press
+            {
+                handle_key(&mut app, key.code, key.modifiers);
             }
             if app.should_quit {
                 break;
@@ -357,5 +382,8 @@ fn main() -> io::Result<()> {
         Ok(())
     })();
     restore_terminal();
+    if app.reboot_requested && !app.dry_run {
+        let _ = Command::new("reboot").status();
+    }
     res
 }

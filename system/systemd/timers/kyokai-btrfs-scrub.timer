@@ -3,6 +3,7 @@ Description=Monthly Btrfs Scrub Timer
 
 [Timer]
 OnCalendar=monthly
+RandomizedDelaySec=2d
 Persistent=true
 
 [Install]

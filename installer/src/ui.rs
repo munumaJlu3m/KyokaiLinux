@@ -289,7 +289,7 @@ fn draw_text_input(frame: &mut Frame, area: Rect, title: &str, value: &str, mask
     let rect = centered_box(area, 44, 7);
     let body = draw_shell(frame, rect, title);
     let shown = if masked {
-        format!("{}_", "*".repeat(value.len()))
+        format!("{}_", "*".repeat(value.chars().count()))
     } else {
         format!("{}_", value)
     };
@@ -384,6 +384,9 @@ fn short_mirror_host(url: &str) -> String {
 fn draw_mirror(frame: &mut Frame, area: Rect, app: &App) {
     let s = strings(app.lang);
     let mut items = vec![ListItem::new(format!(" {}", s.mirror_auto))];
+    if app.mirror_probing {
+        items.push(ListItem::new(" Probing mirrors..."));
+    }
     for m in &app.mirror_options {
         items.push(ListItem::new(format!(
             " {} ({})",
@@ -453,7 +456,7 @@ fn draw_summary(frame: &mut Frame, area: Rect, app: &App) {
         (s.lbl_mirror, mirror_txt),
         (s.lbl_host, app.config.hostname.clone()),
         (s.lbl_user, app.config.username.clone()),
-        (s.lbl_pass, "*".repeat(app.config.password.len().min(12))),
+        (s.lbl_pass, "*".repeat(app.config.password.chars().count().min(12))),
         (s.lbl_tz, app.config.timezone.clone()),
         (
             s.lbl_snap,
@@ -533,33 +536,61 @@ fn draw_installing(frame: &mut Frame, area: Rect, app: &App) {
 
 fn draw_done(frame: &mut Frame, area: Rect, app: &App) {
     let s = strings(app.lang);
-    let rect = centered_box(area, 52, 8);
+    let rect = centered_box(area, 52, 10);
     let body = draw_shell(frame, rect, app.screen.title(app.lang));
-    let mut lines = vec![Line::from("")];
     if app.install_done_ok {
-        lines.push(Line::from(Span::styled(s.done_ok, theme::title())));
-        lines.push(Line::from(Span::styled(
-            if app.dry_run { s.done_dry } else { s.done_reboot },
-            theme::muted(),
-        )));
-    } else if app.install_cancelled {
-        lines.push(Line::from(Span::styled(s.done_cancelled, theme::title())));
+        let parts = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Min(3), Constraint::Length(2)])
+            .split(body);
+        let lines = vec![
+            Line::from(""),
+            Line::from(Span::styled(s.done_ok, theme::title())),
+            Line::from(Span::styled(
+                if app.dry_run { s.done_dry } else { s.done_reboot },
+                theme::muted(),
+            )),
+        ];
+        frame.render_widget(
+            Paragraph::new(lines)
+                .alignment(Alignment::Center)
+                .wrap(Wrap { trim: true }),
+            parts[0],
+        );
+        let btns = vec![
+            ListItem::new(if app.dry_run { " Exit" } else { " Reboot" }),
+            ListItem::new(" Shell"),
+        ];
+        let mut state = ListState::default();
+        state.select(Some(app.done_cursor.min(1)));
+        frame.render_stateful_widget(
+            List::new(btns)
+                .style(theme::base())
+                .highlight_style(theme::selected()),
+            parts[1],
+            &mut state,
+        );
     } else {
-        lines.push(Line::from(Span::styled(
-            format!(
-                "{} {}",
-                s.done_failed,
-                app.install_error.as_deref().unwrap_or("unknown")
-            ),
-            theme::title(),
-        )));
+        let mut lines = vec![Line::from("")];
+        if app.install_cancelled {
+            lines.push(Line::from(Span::styled(s.done_cancelled, theme::title())));
+        } else {
+            lines.push(Line::from(Span::styled(
+                format!(
+                    "{} {}",
+                    s.done_failed,
+                    app.install_error.as_deref().unwrap_or("unknown")
+                ),
+                theme::title(),
+            )));
+        }
+        frame.render_widget(
+            Paragraph::new(lines)
+                .alignment(Alignment::Center)
+                .wrap(Wrap { trim: true }),
+            body,
+        );
     }
-    frame.render_widget(
-        Paragraph::new(lines)
-            .alignment(Alignment::Center)
-            .wrap(Wrap { trim: true }),
-        body,
-    );
 }
 
 fn draw_modal(frame: &mut Frame, root: Rect, lang: UiLang, modal: &Modal) {

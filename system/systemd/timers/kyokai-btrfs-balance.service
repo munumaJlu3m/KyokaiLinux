@@ -1,6 +1,9 @@
 [Unit]
-Description=KyokaiLinux Filtered Btrfs Balance
+Description=KyokaiLinux Smart Filtered Btrfs Balance
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/btrfs balance start -dusage=50 -musage=50 /
+Nice=19
+IOSchedulingClass=idle
+CPUSchedulingPolicy=idle
+ExecStart=/usr/local/bin/kyokai-ctl balance-smart

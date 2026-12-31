@@ -532,7 +532,7 @@ pub fn gpu_packages(choice: GpuChoice, kernel: KernelChoice) -> Vec<&'static str
     let mut pkgs = Vec::new();
     match choice {
         GpuChoice::Amd => {
-            pkgs.extend(["mesa", "vulkan-radeon", "xf86-video-amdgpu", "libva-mesa-driver"]);
+            pkgs.extend(["mesa", "vulkan-radeon", "xf86-video-amdgpu"]);
         }
         GpuChoice::IntelModern => {
             pkgs.extend(["mesa", "vulkan-intel", "intel-media-driver"]);
@@ -650,10 +650,7 @@ pub fn base_packages(
         "alsa-utils",
         "zram-generator",
         "earlyoom",
-        "irqbalance",
-        "ananicy-cpp",
         "pacman-contrib",
-        "wqy-microhei",
         "fastfetch",
         "sudo",
         "nano",
@@ -673,13 +670,19 @@ pub fn base_packages(
         pkgs.extend(["snapper", "snap-pac"]);
     }
     if kernel == KernelChoice::LinuxCachyos {
-        pkgs.extend(["cachyos-keyring", "cachyos-mirrorlist"]);
+        pkgs.extend([
+            "cachyos-keyring",
+            "cachyos-mirrorlist",
+            "ananicy-cpp",
+            "cachyos-ananicy-rules",
+        ]);
     }
     if has_gui {
         pkgs.extend([
             "xdg-desktop-portal",
             "pavucontrol",
             "libnotify",
+            "wqy-microhei",
             "ttf-dejavu",
             "noto-fonts",
             "ttf-jetbrains-mono-nerd",

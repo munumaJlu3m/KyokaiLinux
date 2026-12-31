@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 pub const OS_NAME: &str = "KyokaiLinux";
-pub const OS_ID: &str = "kyokai";
 pub const MIN_ROOT_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 pub const ESP_SIZE_MIB: u64 = 512;
 pub const BIOS_BOOT_MIB: u64 = 4;

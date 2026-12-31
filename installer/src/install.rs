@@ -1,30 +1,45 @@
 use crate::catalog::{base_packages, gaming_packages, gpu_packages, resolve_desktop_selection};
 use crate::disk::{BTRFS_OPTS, MOUNT_ROOT, PreparedStorage, RollbackStack, prepare_storage};
 use crate::model::{
-    FirmwareMode, GpuChoice, InstallConfig, KernelChoice, NetworkStack, OS_ID, OS_NAME,
-    SystemProbe,
+    FirmwareMode, GpuChoice, InstallConfig, KernelChoice, NetworkStack, OS_NAME, SystemProbe,
 };
-use serde::{Deserialize, Serialize};
+pub use kyokai_installer::BootMeta;
+use kyokai_installer::{KernelBootEntry, render_limine_conf};
 use std::fs;
+use std::io::Write;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BootMeta {
-    pub kernel_vmlinuz: String,
-    pub kernel_initramfs: String,
-    pub root_uuid: String,
-    pub cpu_ucode: Option<String>,
-    pub extra_cmdline: String,
-    pub windows_esp_partuuid: Option<String>,
-    pub timeout_secs: u32,
-    pub enable_snapper: bool,
-}
+const TPL_OS_RELEASE: &str = include_str!("../../system/os-release");
+const TPL_LSB_RELEASE: &str = include_str!("../../system/lsb-release");
+const TPL_ISSUE: &str = include_str!("../../system/issue");
+const TPL_FASTFETCH_LOGO: &str = include_str!("../../system/fastfetch/logo.txt");
+const TPL_FASTFETCH_CONF: &str = include_str!("../../system/fastfetch/config.jsonc");
+const TPL_ZRAM_CONF: &str = include_str!("../../system/systemd/zram-generator.conf");
+const TPL_JOURNALD_CONF: &str = include_str!("../../system/systemd/journald.conf.d/00-kyokai.conf");
+const TPL_COREDUMP_CONF: &str = include_str!("../../system/systemd/coredump.conf.d/00-kyokai.conf");
+const TPL_LOGIND_CONF: &str = include_str!("../../system/systemd/logind.conf.d/00-kyokai.conf");
+const TPL_SYSTEM_CONF: &str = include_str!("../../system/systemd/system.conf.d/00-kyokai.conf");
+const TPL_SYSCTL_CONF: &str = include_str!("../../system/sysctl.d/99-kyokai.conf");
+const TPL_EARLYOOM_CONF: &str = include_str!("../../system/default/earlyoom");
+const TPL_TMPFILES_CONF: &str = include_str!("../../system/tmpfiles.d/kyokai.conf");
+const TPL_IO_UDEV_RULES: &str = include_str!("../../system/udev/rules.d/60-kyokai-io.rules");
+const TPL_BOOTSPACE_HOOK: &str = include_str!("../../system/pacman.d/hooks/80-kyokai-bootspace.hook");
+const TPL_LIMINE_HOOK: &str = include_str!("../../system/pacman.d/hooks/90-kyokai-limine.hook");
+const TPL_PACCACHE_HOOK: &str = include_str!("../../system/pacman.d/hooks/95-kyokai-paccache.hook");
+const TPL_OVL_INSTALL: &str = include_str!("../../system/initcpio/install/btrfs-ro-overlay");
+const TPL_OVL_HOOK: &str = include_str!("../../system/initcpio/hooks/btrfs-ro-overlay");
+const TPL_SCRUB_SVC: &str = include_str!("../../system/systemd/timers/kyokai-btrfs-scrub.service");
+const TPL_SCRUB_TMR: &str = include_str!("../../system/systemd/timers/kyokai-btrfs-scrub.timer");
+const TPL_BAL_SVC: &str = include_str!("../../system/systemd/timers/kyokai-btrfs-balance.service");
+const TPL_BAL_TMR: &str = include_str!("../../system/systemd/timers/kyokai-btrfs-balance.timer");
+const TPL_CLN_SVC: &str = include_str!("../../system/systemd/timers/kyokai-cleanup.service");
+const TPL_CLN_TMR: &str = include_str!("../../system/systemd/timers/kyokai-cleanup.timer");
 
 pub fn generate_fstab(storage: &PreparedStorage, enable_snapper: bool, total_ram_mib: u64) -> String {
-    let tmp_mib = (total_ram_mib / 4).clamp(1024, 4096);
+    let tmp_mib = (total_ram_mib / 4).clamp(256, 4096);
     let mut out = String::new();
     out.push_str(&format!(
         "UUID={} / btrfs rw,subvol=@,{} 0 0\n",
@@ -60,188 +75,57 @@ pub fn generate_fstab(storage: &PreparedStorage, enable_snapper: bool, total_ram
 }
 
 pub fn generate_limine_conf(meta: &BootMeta) -> String {
-    let mut out = String::new();
-    out.push_str(&format!("timeout: {}\n", meta.timeout_secs));
-    out.push_str("verbose: no\n");
-    out.push_str("remember_last_entry: yes\n");
-    out.push_str("interface_branding: KyokaiLinux\n");
-    out.push_str("interface_branding_colour: e5e5e5\n");
-    out.push_str("interface_help_hidden: yes\n");
-    out.push_str("interface_help_colour: 888888\n");
-    out.push_str("term_palette: 000000;cccccc;cccccc;cccccc;666666;aaaaaa;bbbbbb;e5e5e5\n");
-    out.push_str("term_palette_bright: 888888;ffffff;e5e5e5;e5e5e5;999999;cccccc;dddddd;ffffff\n");
-    out.push_str("term_background: 000000\n");
-    out.push_str("term_foreground: e5e5e5\n");
-    out.push_str("\n");
-    let mut cmdline = format!(
-        "root=UUID={} rootflags=subvol=@,{} rw quiet loglevel=3",
-        meta.root_uuid, BTRFS_OPTS
-    );
-    if !meta.extra_cmdline.trim().is_empty() {
-        cmdline.push(' ');
-        cmdline.push_str(meta.extra_cmdline.trim());
-    }
-    out.push_str(&format!("/{}\n", OS_NAME));
-    out.push_str("    protocol: linux\n");
-    out.push_str(&format!("    path: boot():/{}\n", meta.kernel_vmlinuz));
-    if let Some(ucode) = &meta.cpu_ucode {
-        out.push_str(&format!("    module_path: boot():/{}\n", ucode));
-    }
-    out.push_str(&format!("    module_path: boot():/{}\n", meta.kernel_initramfs));
-    out.push_str(&format!("    cmdline: {}\n", cmdline));
-    out.push_str(&format!("\n/{} (recovery)\n", OS_NAME));
-    out.push_str("    protocol: linux\n");
-    out.push_str(&format!("    path: boot():/{}\n", meta.kernel_vmlinuz));
-    if let Some(ucode) = &meta.cpu_ucode {
-        out.push_str(&format!("    module_path: boot():/{}\n", ucode));
-    }
-    out.push_str(&format!("    module_path: boot():/{}\n", meta.kernel_initramfs));
-    out.push_str(&format!(
-        "    cmdline: root=UUID={} rootflags=subvol=@,{} rw systemd.unit=rescue.target\n",
-        meta.root_uuid, BTRFS_OPTS
-    ));
-    if let Some(win_partuuid) = &meta.windows_esp_partuuid {
-        out.push_str("\n/Windows\n");
-        out.push_str("    protocol: efi_chainload\n");
-        out.push_str(&format!(
-            "    image_path: uuid({}):/EFI/Microsoft/Boot/bootmgfw.efi\n",
-            win_partuuid
-        ));
+    let entry = KernelBootEntry {
+        name: meta
+            .kernel_vmlinuz
+            .strip_prefix("vmlinuz-")
+            .unwrap_or("linux")
+            .to_string(),
+        vmlinuz: meta.kernel_vmlinuz.clone(),
+        initramfs: meta.kernel_initramfs.clone(),
+    };
+    render_limine_conf(meta, &[entry], &[])
+}
+
+#[cfg(test)]
+pub fn generate_os_release() -> &'static str {
+    TPL_OS_RELEASE
+}
+
+#[cfg(test)]
+pub fn generate_fastfetch_logo() -> &'static str {
+    TPL_FASTFETCH_LOGO
+}
+
+#[cfg(test)]
+pub fn generate_fastfetch_config() -> &'static str {
+    TPL_FASTFETCH_CONF
+}
+
+pub fn generate_sysctl_config(total_ram_mib: u64) -> String {
+    let mut out = TPL_SYSCTL_CONF.to_string();
+    if total_ram_mib < 4096 {
+        out.push_str("vm.dirty_bytes = 67108864\n");
+        out.push_str("vm.dirty_background_bytes = 16777216\n");
+        out.push_str("vm.min_free_kbytes = 16384\n");
     }
     out
 }
 
-pub fn generate_os_release() -> String {
-    format!(
-        "NAME=\"{}\"\nPRETTY_NAME=\"{}\"\nID={}\nID_LIKE=arch\nBUILD_ID=rolling\nANSI_COLOR=\"0;37\"\nHOME_URL=\"https://github.com/munumaJlu3m/KyokaiLinux\"\nSUPPORT_URL=\"https://github.com/munumaJlu3m/KyokaiLinux/issues\"\nBUG_REPORT_URL=\"https://github.com/munumaJlu3m/KyokaiLinux/issues\"\nLOGO=kyokai\n",
-        OS_NAME, OS_NAME, OS_ID
-    )
-}
-
-pub fn generate_lsb_release() -> String {
-    format!(
-        "DISTRIB_ID={}\nDISTRIB_RELEASE=rolling\nDISTRIB_DESCRIPTION=\"{}\"\n",
-        OS_ID, OS_NAME
-    )
-}
-
-pub fn generate_fastfetch_logo() -> &'static str {
-    "⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠟⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠙⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣿⣿⡟⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠹⣿⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣿⡟⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢹⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⡿⠀⠀⠀⠀⠀⠀⠀⠀⢰⣖⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⠇⠀⠀⠀⠀⠀⡀⠀⠀⣞⣿⢐⠄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⠀⠀⠀⠀⠀⢀⡆⢀⠸⠷⣿⣵⣃⣀⣀⡧⡼⠀⠀⠀⡆⠀⠀⠀⠀⠀⢸⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⠄⠀⠀⠀⢠⣠⣴⣶⣶⡾⣾⣿⣿⣿⣿⣿⣷⣿⣾⣶⣮⣤⠀⠀⠀⠀⢸⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⡇⠀⠀⠈⣿⡽⢋⠁⠁⣩⣷⣿⣿⣿⣿⣿⣷⣉⠉⠉⡻⢿⠀⠀⠀⠀⢸⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣧⠀⢦⢆⡿⣷⣿⣆⣢⣼⣿⣿⣿⣿⣿⣿⣿⣷⣠⣰⣿⣾⠀⠂⡀⠀⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣿⣄⠈⠳⡝⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠀⠂⠀⢠⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣿⣿⡄⠀⠀⠹⣿⣿⣿⣿⣿⣿⣿⣽⣿⣿⣿⣿⣿⣿⣿⠏⠀⠀⢠⣿⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡄⠀⠀⠘⢻⣿⣿⣿⣿⣿⣷⣿⣿⣿⣿⣿⡿⠋⠀⠀⠀⢸⣿⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣧⣧⣀⣀⢀⠈⢻⠿⣿⣿⣿⣿⣿⡿⣟⠉⠀⡀⠀⠀⠀⣻⣿⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠟⠛⢻⡻⣮⣽⡫⣯⡵⣯⣛⠿⠿⣿⡷⠀⠀⣿⣿⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠏⠀⠀⠀⠘⠙⠳⠵⠻⣮⣻⣾⠟⠀⠀⠈⡗⠀⢸⣿⣿⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠋⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⠿⠋⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠻⢿⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⠟⠉⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠙⠻⣿⣿⣿\n⣿⣿⣿⠋⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠘⣿⣿\n⣿⣿⡏⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢿⣿\n"
-}
-
-pub fn generate_fastfetch_config() -> &'static str {
-    r#"{
-  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
-  "logo": {
-    "type": "file",
-    "source": "/etc/kyokai/logo.txt",
-    "padding": {
-      "top": 0,
-      "left": 1,
-      "right": 3
-    },
-    "color": {
-      "1": "38;2;229;229;229"
+pub fn generate_zram_config(total_ram_mib: u64) -> &'static str {
+    if total_ram_mib <= 4096 {
+        "[zram0]\nzram-size = ram\ncompression-algorithm = zstd\nswap-priority = 100\nfs-type = swap\n"
+    } else {
+        TPL_ZRAM_CONF
     }
-  },
-  "display": {
-    "separator": " :: ",
-    "color": {
-      "keys": "38;2;140;140;148",
-      "title": "38;2;255;255;255",
-      "separator": "38;2;96;96;104",
-      "output": "38;2;229;229;229"
+}
+
+pub fn generate_journald_config(total_ram_mib: u64) -> &'static str {
+    if total_ram_mib < 4096 {
+        "[Journal]\nSystemMaxUse=96M\nRuntimeMaxUse=24M\nMaxRetentionSec=2week\nCompress=yes\n"
+    } else {
+        TPL_JOURNALD_CONF
     }
-  },
-  "modules": [
-    {
-      "type": "custom",
-      "format": ""
-    },
-    {
-      "type": "custom",
-      "format": "Kyōkai [境界]"
-    },
-    {
-      "type": "separator",
-      "string": "─"
-    },
-    {
-      "type": "os",
-      "key": "OS"
-    },
-    {
-      "type": "kernel",
-      "key": "Kernel"
-    },
-    {
-      "type": "uptime",
-      "key": "Uptime"
-    },
-    {
-      "type": "packages",
-      "key": "Packages"
-    },
-    {
-      "type": "shell",
-      "key": "Shell"
-    },
-    {
-      "type": "terminal",
-      "key": "Terminal"
-    },
-    {
-      "type": "wm",
-      "key": "WM / DE"
-    },
-    {
-      "type": "cpu",
-      "key": "CPU"
-    },
-    {
-      "type": "gpu",
-      "key": "GPU"
-    },
-    {
-      "type": "memory",
-      "key": "Memory"
-    },
-    {
-      "type": "swap",
-      "key": "Swap"
-    },
-    {
-      "type": "disk",
-      "key": "Disk",
-      "folders": "/"
-    },
-    {
-      "type": "locale",
-      "key": "Locale"
-    },
-    {
-      "type": "custom",
-      "format": "────────────────────────────"
-    },
-    {
-      "type": "custom",
-      "format": "btrfs zstd:3  ·  limine"
-    }
-  ]
-}
-"#
-}
-
-pub fn generate_zram_config() -> &'static str {
-    "[zram0]\nzram-size = min(ram, 8192)\ncompression-algorithm = zstd\nswap-priority = 100\nfs-type = swap\n"
-}
-
-pub fn generate_journald_config() -> &'static str {
-    "[Journal]\nSystemMaxUse=128M\nRuntimeMaxUse=64M\nMaxRetentionSec=2week\nCompress=yes\n"
-}
-
-pub fn generate_sysctl_config() -> &'static str {
-    "vm.swappiness = 180\nvm.watermark_boost_factor = 0\nvm.watermark_scale_factor = 125\nvm.page-cluster = 0\nvm.vfs_cache_pressure = 75\nvm.dirty_bytes = 268435456\nvm.dirty_background_bytes = 67108864\nvm.min_free_kbytes = 65536\nvm.compaction_proactiveness = 0\nkernel.nmi_watchdog = 0\nkernel.split_lock_mitigate = 0\nkernel.printk = 3 3 3 3\nfs.inotify.max_user_watches = 524288\nnet.core.default_qdisc = fq\nnet.ipv4.tcp_congestion_control = bbr\nnet.ipv4.tcp_fastopen = 3\n"
 }
 
 pub fn generate_cachyos_mirrorlist() -> &'static str {
@@ -265,40 +149,13 @@ pub fn generate_pacman_conf(with_cachyos: bool, with_multilib: bool) -> String {
     )
 }
 
+#[cfg(test)]
 pub fn generate_bootspace_hook() -> &'static str {
-    "[Trigger]\nOperation = Install\nOperation = Upgrade\nType = Package\nTarget = linux\nTarget = linux-zen\nTarget = linux-lts\nTarget = linux-cachyos\nTarget = linux-kyokai-gaming\n\n[Action]\nDescription = Checking free space on /boot before kernel transaction...\nWhen = PreTransaction\nExec = /usr/local/bin/kyokai-ctl check-boot\nAbortOnFail\n"
-}
-
-pub fn generate_io_udev_rules() -> &'static str {
-    "ACTION==\"add|change\", KERNEL==\"nvme[0-9]*n[0-9]*\", ATTR{queue/scheduler}=\"none\"\nACTION==\"add|change\", KERNEL==\"sd[a-z]*|vd[a-z]*\", ATTR{queue/rotational}==\"0\", ATTR{queue/scheduler}=\"mq-deadline\"\nACTION==\"add|change\", KERNEL==\"sd[a-z]*\", ATTR{queue/rotational}==\"1\", ATTR{queue/scheduler}=\"bfq\"\n"
-}
-
-pub fn generate_coredump_config() -> &'static str {
-    "[Coredump]\nStorage=none\nProcessSizeMax=0\n"
-}
-
-pub fn generate_tmpfiles_config() -> &'static str {
-    "d /var/tmp 1777 root root 7d\n"
+    TPL_BOOTSPACE_HOOK
 }
 
 pub fn generate_snapper_config() -> &'static str {
-    "SUBVOLUME=\"/\"\nFSTYPE=\"btrfs\"\nQGROUP=\"\"\nSPACE_LIMIT=\"0.3\"\nFREE_LIMIT=\"0.2\"\nALLOW_USERS=\"\"\nALLOW_GROUPS=\"wheel\"\nSYNC_ACL=\"no\"\nBACKGROUND_COMPARISON=\"yes\"\nNUMBER_CLEANUP=\"yes\"\nNUMBER_MIN_AGE=\"1800\"\nNUMBER_LIMIT=\"5\"\nNUMBER_LIMIT_IMPORTANT=\"5\"\nTIMELINE_CREATE=\"no\"\nTIMELINE_CLEANUP=\"yes\"\nTIMELINE_MIN_AGE=\"1800\"\nTIMELINE_LIMIT_HOURLY=\"0\"\nTIMELINE_LIMIT_DAILY=\"3\"\nTIMELINE_LIMIT_WEEKLY=\"1\"\nTIMELINE_LIMIT_MONTHLY=\"0\"\nTIMELINE_LIMIT_YEARLY=\"0\"\nEMPTY_PRE_POST_CLEANUP=\"yes\"\nEMPTY_PRE_POST_MIN_AGE=\"1800\"\n"
-}
-
-pub fn generate_limine_hook() -> &'static str {
-    "[Trigger]\nOperation = Install\nOperation = Upgrade\nOperation = Remove\nType = Package\nTarget = linux\nTarget = linux-zen\nTarget = linux-lts\nTarget = linux-cachyos\nTarget = linux-kyokai-gaming\nTarget = intel-ucode\nTarget = amd-ucode\nTarget = limine\n\n[Action]\nDescription = Syncing KyokaiLinux Limine boot configuration...\nWhen = PostTransaction\nExec = /usr/local/bin/kyokai-ctl limine-sync\n"
-}
-
-pub fn generate_paccache_hook() -> &'static str {
-    "[Trigger]\nOperation = Upgrade\nOperation = Install\nOperation = Remove\nType = Package\nTarget = *\n\n[Action]\nDescription = Pruning pacman cache for KyokaiLinux...\nWhen = PostTransaction\nExec = /usr/bin/paccache -rk2\n"
-}
-
-pub fn generate_earlyoom_config() -> &'static str {
-    "EARLYOOM_ARGS=\"-m 5 -s 10 -r 60 --avoid '(^|/)(init|systemd|Xorg|wayland|Hyprland|sway|niri|river|labwc|wayfire|kwin_wayland|gnome-shell|xfce4-session|i3|bspwm|dwm|awesome|gamescope|steam|sshd)$' --prefer '(^|/)(chrome|chromium|firefox|Web Content|electron)$'\"\n"
-}
-
-pub fn generate_issue() -> &'static str {
-    "KyokaiLinux :: \\n :: \\l\nbtrfs zstd:3 :: limine\n\n"
+    "SUBVOLUME=\"/\"\nFSTYPE=\"btrfs\"\nQGROUP=\"\"\nSPACE_LIMIT=\"0.0\"\nFREE_LIMIT=\"0.0\"\nALLOW_USERS=\"\"\nALLOW_GROUPS=\"wheel\"\nSYNC_ACL=\"no\"\nBACKGROUND_COMPARISON=\"yes\"\nNUMBER_CLEANUP=\"yes\"\nNUMBER_MIN_AGE=\"1800\"\nNUMBER_LIMIT=\"5\"\nNUMBER_LIMIT_IMPORTANT=\"5\"\nTIMELINE_CREATE=\"no\"\nTIMELINE_CLEANUP=\"yes\"\nTIMELINE_MIN_AGE=\"1800\"\nTIMELINE_LIMIT_HOURLY=\"0\"\nTIMELINE_LIMIT_DAILY=\"3\"\nTIMELINE_LIMIT_WEEKLY=\"1\"\nTIMELINE_LIMIT_MONTHLY=\"0\"\nTIMELINE_LIMIT_YEARLY=\"0\"\nEMPTY_PRE_POST_CLEANUP=\"yes\"\nEMPTY_PRE_POST_MIN_AGE=\"1800\"\n"
 }
 
 pub fn generate_greetd_config(session_cmd: &str) -> String {
@@ -306,6 +163,14 @@ pub fn generate_greetd_config(session_cmd: &str) -> String {
         "[terminal]\nvt = 1\n\n[default_session]\ncommand = \"tuigreet --time --remember --cmd {}\"\nuser = \"greeter\"\n",
         session_cmd
     )
+}
+
+pub fn dm_enable_script(dm: &str) -> String {
+    if dm == "ly" {
+        "systemctl disable getty@tty2.service 2>/dev/null || true\nsystemctl enable ly@tty2.service\n".to_string()
+    } else {
+        format!("systemctl enable {}.service\n", dm)
+    }
 }
 
 fn check_cancel(cancel: &AtomicBool) -> Result<(), String> {
@@ -368,6 +233,31 @@ fn chroot_cmd(script: &str, log: &mut dyn FnMut(String)) -> Result<(), String> {
     Ok(())
 }
 
+fn chroot_chpasswd(entries: &str) -> Result<(), String> {
+    let mut child = Command::new("arch-chroot")
+        .args([MOUNT_ROOT, "chpasswd"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Failed to launch chpasswd: {}", e))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(entries.as_bytes())
+            .map_err(|e| format!("Failed to send credentials to chpasswd: {}", e))?;
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("Failed waiting for chpasswd: {}", e))?;
+    if !out.status.success() {
+        return Err(format!(
+            "chpasswd failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(())
+}
+
 fn write_target(rel: &str, content: &str) -> Result<(), String> {
     let full = Path::new(MOUNT_ROOT).join(rel.trim_start_matches('/'));
     if let Some(parent) = full.parent() {
@@ -375,6 +265,40 @@ fn write_target(rel: &str, content: &str) -> Result<(), String> {
             .map_err(|e| format!("Failed to create {}: {}", parent.display(), e))?;
     }
     fs::write(&full, content).map_err(|e| format!("Failed to write {}: {}", full.display(), e))
+}
+
+fn patch_mkinitcpio_for_snapper() -> Result<(), String> {
+    let conf_path = Path::new(MOUNT_ROOT).join("etc/mkinitcpio.conf");
+    let raw = fs::read_to_string(&conf_path)
+        .map_err(|e| format!("Failed to read mkinitcpio.conf: {}", e))?;
+    let mut lines = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("MODULES=(")
+            && let Some(inner) = rest.strip_suffix(')')
+        {
+            let mut mods: Vec<&str> = inner.split_whitespace().collect();
+            if !mods.contains(&"btrfs") {
+                mods.push("btrfs");
+            }
+            if !mods.contains(&"overlay") {
+                mods.push("overlay");
+            }
+            lines.push(format!("MODULES=({})", mods.join(" ")));
+        } else if let Some(rest) = trimmed.strip_prefix("HOOKS=(")
+            && let Some(inner) = rest.strip_suffix(')')
+        {
+            let mut hooks: Vec<&str> = inner.split_whitespace().collect();
+            if !hooks.contains(&"btrfs-ro-overlay") {
+                hooks.push("btrfs-ro-overlay");
+            }
+            lines.push(format!("HOOKS=({})", hooks.join(" ")));
+        } else {
+            lines.push(line.to_string());
+        }
+    }
+    fs::write(&conf_path, lines.join("\n") + "\n")
+        .map_err(|e| format!("Failed to write mkinitcpio.conf: {}", e))
 }
 
 fn ucode_filename(vendor: &str) -> Option<String> {
@@ -394,6 +318,18 @@ fn nvidia_cmdline(choice: GpuChoice) -> &'static str {
     }
 }
 
+fn is_cachyos_only_pkg(pkg: &str) -> bool {
+    matches!(
+        pkg,
+        "linux-cachyos"
+            | "linux-cachyos-headers"
+            | "linux-cachyos-nvidia-open"
+            | "cachyos-keyring"
+            | "cachyos-mirrorlist"
+            | "cachyos-ananicy-rules"
+    )
+}
+
 pub fn run_install(
     config: &InstallConfig,
     probe: &SystemProbe,
@@ -407,14 +343,13 @@ pub fn run_install(
         .target
         .as_ref()
         .ok_or_else(|| "No target selected".to_string())?;
-    let disk_pt_type = probe
-        .disks
-        .iter()
-        .find(|d| d.path == target.disk_path())
-        .map(|d| d.pt_type.as_str())
-        .unwrap_or("gpt");
+    let disk_info = probe.disks.iter().find(|d| d.path == target.disk_path());
+    let disk_pt_type = disk_info.map(|d| d.pt_type.as_str()).unwrap_or("gpt");
+    let sector_size = disk_info.map(|d| d.sector_size).unwrap_or(512);
     let (desktop_pkgs, chosen_dm, greetd_cmd) = resolve_desktop_selection(&config.desktop_ids);
     let has_gui = config.desktop_ids.iter().any(|id| id != "minimal-tty");
+    let use_cachyos = config.kernel == KernelChoice::LinuxCachyos;
+    let use_multilib = config.gaming_preset;
     let mut pkgs: Vec<&str> = base_packages(
         config.kernel,
         &probe.cpu_vendor,
@@ -439,18 +374,29 @@ pub fn run_install(
             pkgs.push(p);
         }
     }
+    let stage1_pkgs: Vec<&str> = pkgs
+        .iter()
+        .copied()
+        .filter(|p| !use_cachyos || !is_cachyos_only_pkg(p))
+        .collect();
+    let cachyos_pkgs: Vec<&str> = if use_cachyos {
+        pkgs.iter()
+            .copied()
+            .filter(|p| is_cachyos_only_pkg(p))
+            .collect()
+    } else {
+        Vec::new()
+    };
     progress(0.05, "Preparing disk layout & safety backup".to_string());
     check_cancel(&cancel)?;
-    let storage = prepare_storage(config, disk_pt_type, rollback, dry_run, log)?;
+    let storage = prepare_storage(config, disk_pt_type, sector_size, rollback, dry_run, log)?;
     check_cancel(&cancel)?;
     log(format!(
         "Prepared root={} boot={} (partuuid={})",
         storage.root_partition, storage.boot_partition, storage.boot_partuuid
     ));
-    progress(0.14, "Ranking fastest Arch mirrors".to_string());
+    progress(0.14, "Selecting fastest Arch mirrors".to_string());
     let mut ranked_mirrorlist = String::new();
-    let use_cachyos = config.kernel == KernelChoice::LinuxCachyos;
-    let use_multilib = config.gaming_preset;
     if dry_run {
         if let Some(m) = &config.selected_mirror_url {
             log(format!("[dry-run] using selected mirror {}", m));
@@ -458,25 +404,31 @@ pub fn run_install(
             log("[dry-run] ranking top 5 Arch mirrors by download speed".to_string());
         }
         if use_cachyos {
-            log("[dry-run] enabling [cachyos] repo (key F3B607488DB35A47) for linux-cachyos".to_string());
+            log("[dry-run] enabling [cachyos] repo inside target chroot for linux-cachyos".to_string());
         }
         if use_multilib {
-            log("[dry-run] enabling [multilib] and gaming preset (gamemode, mangohud, lib32)".to_string());
+            log("[dry-run] enabling [multilib] and gaming preset".to_string());
         }
+    } else if let Some(preferred) = &config.selected_mirror_url {
+        let mut list = vec![kyokai_installer::RankedMirror {
+            url: preferred.clone(),
+            speed_bps: config.selected_mirror_speed_bps.unwrap_or(0),
+        }];
+        for fallback in kyokai_installer::DEFAULT_MIRRORS.iter().take(5) {
+            if *fallback != preferred {
+                list.push(kyokai_installer::RankedMirror {
+                    url: (*fallback).to_string(),
+                    speed_bps: 0,
+                });
+            }
+        }
+        list.truncate(5);
+        log(format!("Selected mirror: {}", preferred));
+        ranked_mirrorlist = crate::mirror::render_mirrorlist(&list);
+        let _ = fs::write("/etc/pacman.d/mirrorlist", &ranked_mirrorlist);
     } else {
         let candidates = crate::mirror::collect_candidates();
-        let mut top = crate::mirror::rank_mirrors(&candidates, 5);
-        if let Some(preferred) = &config.selected_mirror_url {
-            top.retain(|m| &m.url != preferred);
-            top.insert(
-                0,
-                crate::mirror::RankedMirror {
-                    url: preferred.clone(),
-                    speed_bps: config.selected_mirror_speed_bps.unwrap_or(0),
-                },
-            );
-            top.truncate(5);
-        }
+        let top = crate::mirror::rank_mirrors(&candidates, 5);
         if !top.is_empty() {
             log(format!(
                 "Top mirror: {} ({})",
@@ -486,43 +438,38 @@ pub fn run_install(
             ranked_mirrorlist = crate::mirror::render_mirrorlist(&top);
             let _ = fs::write("/etc/pacman.d/mirrorlist", &ranked_mirrorlist);
         }
-        if use_cachyos {
-            run_cmd(
-                "pacman-key",
-                &[
-                    "--recv-keys",
-                    "F3B607488DB35A47",
-                    "--keyserver",
-                    "keyserver.ubuntu.com",
-                ],
-                log,
-            )?;
-            run_cmd("pacman-key", &["--lsign-key", "F3B607488DB35A47"], log)?;
-            fs::write("/etc/pacman.d/cachyos-mirrorlist", generate_cachyos_mirrorlist())
-                .map_err(|e| format!("Failed to write cachyos-mirrorlist: {}", e))?;
-        }
     }
     check_cancel(&cancel)?;
-    progress(0.22, format!("Installing {} packages", pkgs.len()));
+    progress(0.22, format!("Installing {} packages", stage1_pkgs.len()));
     if dry_run {
-        log(format!("[dry-run] pacstrap -K {} {}", MOUNT_ROOT, pkgs.join(" ")));
+        log(format!(
+            "[dry-run] pacstrap -K {} {}",
+            MOUNT_ROOT,
+            stage1_pkgs.join(" ")
+        ));
+        if !cachyos_pkgs.is_empty() {
+            log(format!(
+                "[dry-run] chroot pacman -Syu {}",
+                cachyos_pkgs.join(" ")
+            ));
+        }
         std::thread::sleep(std::time::Duration::from_millis(250));
-    } else if use_cachyos || use_multilib {
+    } else if use_multilib {
         let tmp_conf = "/tmp/kyokai-pacman.conf";
-        fs::write(tmp_conf, generate_pacman_conf(use_cachyos, use_multilib))
+        fs::write(tmp_conf, generate_pacman_conf(false, true))
             .map_err(|e| format!("Failed to write {}: {}", tmp_conf, e))?;
         let mut args = vec!["-K", "-C", tmp_conf, MOUNT_ROOT];
-        args.extend(pkgs.iter().copied());
+        args.extend(stage1_pkgs.iter().copied());
         let res = run_cmd("pacstrap", &args, log);
         let _ = fs::remove_file(tmp_conf);
         res?;
     } else {
         let mut args = vec!["-K", MOUNT_ROOT];
-        args.extend(pkgs.iter().copied());
+        args.extend(stage1_pkgs.iter().copied());
         run_cmd("pacstrap", &args, log)?;
     }
     check_cancel(&cancel)?;
-    progress(0.55, "Writing fstab, locale (en_US.UTF-8), and branding".to_string());
+    progress(0.55, "Writing fstab, locale (en_US.UTF-8), and configs".to_string());
     let fstab = generate_fstab(&storage, config.enable_snapper, probe.total_ram_mib);
     let meta = BootMeta {
         kernel_vmlinuz: config.kernel.vmlinuz().to_string(),
@@ -536,10 +483,7 @@ pub fn run_install(
     };
     let limine_conf = generate_limine_conf(&meta);
     if dry_run {
-        log("[dry-run] writing /etc/fstab (btrfs compress=zstd:3)".to_string());
-        log("[dry-run] writing /etc/os-release (KyokaiLinux)".to_string());
-        log("[dry-run] writing /etc/fastfetch/config.jsonc & /etc/kyokai/logo.txt".to_string());
-        log("[dry-run] enabling earlyoom, irqbalance, ananicy-cpp, zram, journald cap".to_string());
+        log("[dry-run] writing /etc/fstab, branding, sysctl, udev, timers, hooks".to_string());
         log("[dry-run] writing /boot/limine.conf".to_string());
         std::thread::sleep(std::time::Duration::from_millis(200));
     } else {
@@ -556,9 +500,9 @@ pub fn run_install(
         write_target("/etc/locale.gen", "en_US.UTF-8 UTF-8\n")?;
         write_target("/etc/locale.conf", "LANG=en_US.UTF-8\n")?;
         write_target("/etc/vconsole.conf", "KEYMAP=us\n")?;
-        write_target("/etc/os-release", &generate_os_release())?;
-        write_target("/etc/lsb-release", &generate_lsb_release())?;
-        write_target("/etc/issue", generate_issue())?;
+        write_target("/etc/os-release", TPL_OS_RELEASE)?;
+        write_target("/etc/lsb-release", TPL_LSB_RELEASE)?;
+        write_target("/etc/issue", TPL_ISSUE)?;
         write_target("/etc/motd", "KyokaiLinux :: run kyokai-ctl status\n")?;
         write_target("/etc/pacman.conf", &generate_pacman_conf(use_cachyos, use_multilib))?;
         if use_cachyos {
@@ -570,28 +514,12 @@ pub fn run_install(
         if !ranked_mirrorlist.is_empty() {
             write_target("/etc/pacman.d/mirrorlist", &ranked_mirrorlist)?;
         }
-        write_target(
-            "/etc/kyokai/kyokai-repo.conf",
-            "[kyokai]\nSigLevel = Optional TrustAll\nServer = https://munumajlu3m.github.io/KyokaiLinux/repo/$arch\n",
-        )?;
-        write_target("/etc/default/earlyoom", generate_earlyoom_config())?;
-        write_target(
-            "/etc/systemd/system.conf.d/00-kyokai.conf",
-            "[Manager]\nDefaultTimeoutStopSec=15s\n",
-        )?;
-        write_target(
-            "/etc/systemd/oomd.conf.d/00-kyokai.conf",
-            "[OOM]\nSwapUsedLimit=95%\nDefaultMemoryPressureDurationSec=20s\n",
-        )?;
-        write_target(
-            "/etc/systemd/coredump.conf.d/00-kyokai.conf",
-            generate_coredump_config(),
-        )?;
-        write_target("/etc/tmpfiles.d/kyokai.conf", generate_tmpfiles_config())?;
-        write_target(
-            "/etc/udev/rules.d/60-kyokai-io.rules",
-            generate_io_udev_rules(),
-        )?;
+        write_target("/etc/default/earlyoom", TPL_EARLYOOM_CONF)?;
+        write_target("/etc/systemd/system.conf.d/00-kyokai.conf", TPL_SYSTEM_CONF)?;
+        write_target("/etc/systemd/coredump.conf.d/00-kyokai.conf", TPL_COREDUMP_CONF)?;
+        write_target("/etc/systemd/logind.conf.d/00-kyokai.conf", TPL_LOGIND_CONF)?;
+        write_target("/etc/tmpfiles.d/kyokai.conf", TPL_TMPFILES_CONF)?;
+        write_target("/etc/udev/rules.d/60-kyokai-io.rules", TPL_IO_UDEV_RULES)?;
         if config.desktop_ids.iter().any(|id| id == "plasma") {
             write_target(
                 "/etc/skel/.config/baloofilerc",
@@ -611,19 +539,16 @@ pub fn run_install(
         if config.network_stack == NetworkStack::SystemdNetworkdIwd {
             write_target(
                 "/etc/systemd/network/20-wired.network",
-                "[Match]\nName=en* eth*\n\n[Network]\nDHCP=yes\nIPv6PrivacyExtensions=yes\n",
+                "[Match]\nName=en* eth*\n\n[Network]\nDHCP=yes\nIPv6PrivacyExtensions=yes\nIgnoreCarrierLoss=3s\n\n[DHCPv4]\nRouteMetric=100\n",
             )?;
             write_target(
                 "/etc/systemd/network/25-wireless.network",
-                "[Match]\nName=wl*\n\n[Network]\nDHCP=yes\nIPv6PrivacyExtensions=yes\n",
+                "[Match]\nName=wl*\n\n[Network]\nDHCP=yes\nIPv6PrivacyExtensions=yes\n\n[DHCPv4]\nRouteMetric=600\n",
             )?;
         }
-        write_target("/etc/kyokai/logo.txt", generate_fastfetch_logo())?;
-        write_target("/etc/fastfetch/config.jsonc", generate_fastfetch_config())?;
-        write_target(
-            "/etc/skel/.config/fastfetch/config.jsonc",
-            generate_fastfetch_config(),
-        )?;
+        write_target("/etc/kyokai/logo.txt", TPL_FASTFETCH_LOGO)?;
+        write_target("/etc/fastfetch/config.jsonc", TPL_FASTFETCH_CONF)?;
+        write_target("/etc/skel/.config/fastfetch/config.jsonc", TPL_FASTFETCH_CONF)?;
         write_target(
             "/etc/skel/.bashrc",
             "export PATH=\"$HOME/.local/bin:$PATH\"\nalias clean='sudo kyokai-ctl clean'\nalias snap='sudo kyokai-ctl snapshot-list'\nif [ -t 1 ] && [ -x /usr/local/bin/kyokai-ctl ]; then\n    /usr/local/bin/kyokai-ctl welcome --once\nfi\n",
@@ -636,48 +561,27 @@ pub fn run_install(
             "/etc/xdg/autostart/kyokai-welcome.desktop",
             "[Desktop Entry]\nType=Application\nName=KyokaiLinux Welcome\nExec=/usr/local/bin/kyokai-ctl welcome-desktop\nTerminal=false\nNoDisplay=true\n",
         )?;
-        write_target("/etc/systemd/zram-generator.conf", generate_zram_config())?;
+        write_target(
+            "/etc/systemd/zram-generator.conf",
+            generate_zram_config(probe.total_ram_mib),
+        )?;
         write_target(
             "/etc/systemd/journald.conf.d/00-kyokai.conf",
-            generate_journald_config(),
-        )?;
-        write_target("/etc/sysctl.d/99-kyokai.conf", generate_sysctl_config())?;
-        write_target(
-            "/etc/pacman.d/hooks/80-kyokai-bootspace.hook",
-            generate_bootspace_hook(),
+            generate_journald_config(probe.total_ram_mib),
         )?;
         write_target(
-            "/etc/pacman.d/hooks/90-kyokai-limine.hook",
-            generate_limine_hook(),
+            "/etc/sysctl.d/99-kyokai.conf",
+            &generate_sysctl_config(probe.total_ram_mib),
         )?;
-        write_target(
-            "/etc/pacman.d/hooks/95-kyokai-paccache.hook",
-            generate_paccache_hook(),
-        )?;
-        write_target(
-            "/etc/systemd/system/kyokai-btrfs-scrub.service",
-            "[Unit]\nDescription=KyokaiLinux Monthly Btrfs Scrub\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/btrfs scrub start -B /\n",
-        )?;
-        write_target(
-            "/etc/systemd/system/kyokai-btrfs-scrub.timer",
-            "[Unit]\nDescription=Monthly Btrfs Scrub Timer\n\n[Timer]\nOnCalendar=monthly\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
-        )?;
-        write_target(
-            "/etc/systemd/system/kyokai-btrfs-balance.service",
-            "[Unit]\nDescription=KyokaiLinux Filtered Btrfs Balance\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/btrfs balance start -dusage=50 -musage=50 /\n",
-        )?;
-        write_target(
-            "/etc/systemd/system/kyokai-btrfs-balance.timer",
-            "[Unit]\nDescription=Monthly Btrfs Balance Timer\n\n[Timer]\nOnCalendar=monthly\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
-        )?;
-        write_target(
-            "/etc/systemd/system/kyokai-cleanup.service",
-            "[Unit]\nDescription=KyokaiLinux Weekly Cache and Log Cleanup\n\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/kyokai-ctl clean --auto\n",
-        )?;
-        write_target(
-            "/etc/systemd/system/kyokai-cleanup.timer",
-            "[Unit]\nDescription=Weekly Cleanup Timer\n\n[Timer]\nOnCalendar=weekly\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
-        )?;
+        write_target("/etc/pacman.d/hooks/80-kyokai-bootspace.hook", TPL_BOOTSPACE_HOOK)?;
+        write_target("/etc/pacman.d/hooks/90-kyokai-limine.hook", TPL_LIMINE_HOOK)?;
+        write_target("/etc/pacman.d/hooks/95-kyokai-paccache.hook", TPL_PACCACHE_HOOK)?;
+        write_target("/etc/systemd/system/kyokai-btrfs-scrub.service", TPL_SCRUB_SVC)?;
+        write_target("/etc/systemd/system/kyokai-btrfs-scrub.timer", TPL_SCRUB_TMR)?;
+        write_target("/etc/systemd/system/kyokai-btrfs-balance.service", TPL_BAL_SVC)?;
+        write_target("/etc/systemd/system/kyokai-btrfs-balance.timer", TPL_BAL_TMR)?;
+        write_target("/etc/systemd/system/kyokai-cleanup.service", TPL_CLN_SVC)?;
+        write_target("/etc/systemd/system/kyokai-cleanup.timer", TPL_CLN_TMR)?;
         write_target(
             "/etc/kyokai/boot.json",
             &serde_json::to_string_pretty(&meta)
@@ -685,26 +589,33 @@ pub fn run_install(
         )?;
         write_target("/boot/limine.conf", &limine_conf)?;
         if config.enable_snapper {
+            write_target("/etc/initcpio/install/btrfs-ro-overlay", TPL_OVL_INSTALL)?;
+            write_target("/etc/initcpio/hooks/btrfs-ro-overlay", TPL_OVL_HOOK)?;
+            patch_mkinitcpio_for_snapper()?;
             write_target("/etc/snapper/configs/root", generate_snapper_config())?;
             write_target("/etc/conf.d/snapper", "SNAPPER_CONFIGS=\"root\"\n")?;
         }
-        if chosen_dm == Some("greetd") {
-            if let Some(cmd) = greetd_cmd {
-                write_target("/etc/greetd/config.toml", &generate_greetd_config(cmd))?;
-            }
+        if chosen_dm == Some("greetd")
+            && let Some(cmd) = greetd_cmd
+        {
+            write_target("/etc/greetd/config.toml", &generate_greetd_config(cmd))?;
         }
-        if let Ok(self_ctl) = Path::new("/usr/local/bin/kyokai-ctl").canonicalize() {
-            let dst = Path::new(MOUNT_ROOT).join("usr/local/bin/kyokai-ctl");
-            if let Some(p) = dst.parent() {
-                let _ = fs::create_dir_all(p);
-            }
-            let _ = fs::copy(self_ctl, &dst);
-            let link = Path::new(MOUNT_ROOT).join("usr/local/bin/kyokai-update");
-            let _ = fs::remove_file(&link);
-            #[cfg(unix)]
-            {
-                let _ = std::os::unix::fs::symlink("/usr/local/bin/kyokai-ctl", &link);
-            }
+        let self_ctl = Path::new("/usr/local/bin/kyokai-ctl")
+            .canonicalize()
+            .map_err(|e| format!("kyokai-ctl missing on live ISO: {}", e))?;
+        let dst = Path::new(MOUNT_ROOT).join("usr/local/bin/kyokai-ctl");
+        if let Some(p) = dst.parent() {
+            fs::create_dir_all(p)
+                .map_err(|e| format!("Failed to create {}: {}", p.display(), e))?;
+        }
+        fs::copy(&self_ctl, &dst)
+            .map_err(|e| format!("Failed to copy kyokai-ctl to target: {}", e))?;
+        let link = Path::new(MOUNT_ROOT).join("usr/local/bin/kyokai-update");
+        let _ = fs::remove_file(&link);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("/usr/local/bin/kyokai-ctl", &link)
+                .map_err(|e| format!("Failed to create kyokai-update symlink: {}", e))?;
         }
         if matches!(
             config.gpu,
@@ -717,22 +628,28 @@ pub fn run_install(
         }
     }
     check_cancel(&cancel)?;
-    progress(0.72, "Configuring timezone, user, audio, and timers".to_string());
+    progress(0.72, "Configuring timezone, user, audio, and services".to_string());
     if dry_run {
         log(format!(
-            "[dry-run] timezone={}, user={}, enable NetworkManager, fstrim, paccache, btrfs timers",
-            config.timezone, config.username
+            "[dry-run] timezone={}, user={}, network={}",
+            config.timezone,
+            config.username,
+            config.network_stack.label()
         ));
         if let Some(dm) = chosen_dm {
             log(format!("[dry-run] enable display manager {}", dm));
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
     } else {
-        let root_pw = if config.root_same_as_user {
-            &config.password
-        } else {
-            &config.root_password
-        };
+        if use_cachyos && !cachyos_pkgs.is_empty() {
+            let cachy_script = format!(
+                "pacman-key --recv-keys F3B607488DB35A47 --keyserver keyserver.ubuntu.com\n\
+pacman-key --lsign-key F3B607488DB35A47\n\
+pacman -Syu --noconfirm {}\n",
+                cachyos_pkgs.join(" ")
+            );
+            chroot_cmd(&cachy_script, log)?;
+        }
         let net_script = match config.network_stack {
             NetworkStack::NetworkManager => "systemctl enable NetworkManager.service\n",
             NetworkStack::SystemdNetworkdIwd => {
@@ -745,35 +662,33 @@ hwclock --systohc\n\
 locale-gen\n\
 mkinitcpio -P\n\
 useradd -m -G wheel,audio,video,input,storage,network -s /bin/bash {user}\n\
-printf '%s:%s\\n' '{user}' '{pw}' | chpasswd\n\
-printf 'root:%s\\n' '{rpw}' | chpasswd\n\
 echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/10-wheel\n\
 chmod 440 /etc/sudoers.d/10-wheel\n\
-chmod 755 /usr/local/bin/kyokai-ctl 2>/dev/null || true\n\
+chmod 755 /usr/local/bin/kyokai-ctl\n\
 {net_script}\
 systemctl enable earlyoom.service\n\
-systemctl enable irqbalance.service\n\
-systemctl enable ananicy-cpp.service\n\
-systemctl enable systemd-oomd.service\n\
 systemctl enable fstrim.timer\n\
-systemctl enable paccache.timer\n\
 systemctl enable kyokai-btrfs-scrub.timer\n\
 systemctl enable kyokai-btrfs-balance.timer\n\
 systemctl enable kyokai-cleanup.timer\n\
 systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.service\n",
             tz = config.timezone,
             user = config.username.trim(),
-            pw = escape_single_quotes(&config.password),
-            rpw = escape_single_quotes(root_pw),
             net_script = net_script,
         );
-        if config.enable_snapper {
+        if use_cachyos {
+            chroot_script.push_str("systemctl enable ananicy-cpp.service\n");
+        }
+        if config.desktop_ids.iter().any(|id| id == "gnome") {
             chroot_script.push_str(
-                "systemctl enable snapper-cleanup.timer\n",
+                "systemctl --global mask tracker-miner-fs-3.service localsearch-3.service 2>/dev/null || true\n",
             );
         }
+        if config.enable_snapper {
+            chroot_script.push_str("systemctl enable snapper-cleanup.timer\n");
+        }
         if let Some(dm) = chosen_dm {
-            chroot_script.push_str(&format!("systemctl enable {}.service\n", dm));
+            chroot_script.push_str(&dm_enable_script(dm));
         }
         if config.gpu == GpuChoice::QemuVirtio {
             chroot_script.push_str("systemctl enable qemu-guest-agent.service\n");
@@ -783,6 +698,18 @@ systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.se
             chroot_script.push_str("systemctl enable vboxservice.service\n");
         }
         chroot_cmd(&chroot_script, log)?;
+        let root_pw = if config.root_same_as_user {
+            &config.password
+        } else {
+            &config.root_password
+        };
+        let cred_blob = format!(
+            "{}:{}\nroot:{}\n",
+            config.username.trim(),
+            config.password,
+            root_pw
+        );
+        chroot_chpasswd(&cred_blob)?;
     }
     check_cancel(&cancel)?;
     progress(0.88, format!("Installing Limine bootloader ({})", config.firmware.label()));
@@ -804,21 +731,29 @@ systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.se
         let _ = Command::new("sync").status();
         let mut unmount_only = rollback.actions().to_vec();
         unmount_only.reverse();
+        let mut umount_errs = Vec::new();
         for act in unmount_only {
             if let crate::model::RollbackAction::Unmount { mountpoint } = act {
-                let _ = Command::new("umount")
+                let ok = Command::new("umount")
                     .args(["-R", &mountpoint.to_string_lossy()])
-                    .status();
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false);
+                if !ok {
+                    umount_errs.push(mountpoint.display().to_string());
+                }
             }
+        }
+        if !umount_errs.is_empty() {
+            log(format!(
+                "Warning: could not cleanly unmount: {}",
+                umount_errs.join(", ")
+            ));
         }
     }
     rollback.clear_committed();
     progress(1.0, "Installation complete — KyokaiLinux".to_string());
     Ok(())
-}
-
-fn escape_single_quotes(input: &str) -> String {
-    input.replace('\'', "'\"'\"'")
 }
 
 fn install_limine(

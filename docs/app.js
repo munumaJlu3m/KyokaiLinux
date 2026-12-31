@@ -1,7 +1,7 @@
 const HANDBOOK = {
   en: {
     navLabel: "Contents",
-    pill: "KyokaiLinux 1.0 · Btrfs zstd:3 · Limine",
+    pill: "KyokaiLinux 1.1 · Btrfs zstd:3 · Limine",
     lead: "A clean Arch Linux fork tuned for low RAM, gaming responsiveness, and years of clutter-free operation. Monochrome step-by-step installer, safe Windows dual-boot, and direct GitHub updates.",
     ctaGithub: "GitHub",
     ctaTelegram: "Telegram",
@@ -46,11 +46,11 @@ const HANDBOOK = {
         id: "optimization",
         title: "Low RAM, responsiveness & longevity",
         bullets: [
-          "Btrfs zstd:3 subvolumes (@, @home, @log, @pkg, optional @snapshots) with noatime,space_cache=v2,discard=async and 1-2 Snapper entries in monochrome Limine.",
-          "Memory & anti-freeze: zram swap (zstd, capped at 8 GiB), bounded /tmp tmpfs (1-4 GiB based on RAM), coredumpd disabled (Storage=none), earlyoom (protects compositors/games, softly prefers runaway browsers), irqbalance, ananicy-cpp, systemd-oomd.",
-          "Kernel & network sysctl: dirty_bytes=256M, dirty_background_bytes=64M, min_free_kbytes=64M, compaction_proactiveness=0, split_lock_mitigate=0, TCP BBR + fq, tcp_fastopen=3, inotify 524288.",
-          "I/O & desktop hygiene: udev scheduler rules (none for NVMe, mq-deadline for SSD, bfq for HDD), GNOME/KDE file indexers (tracker/localsearch/baloo) disabled by default, DefaultTimeoutStopSec=15s.",
-          "Automatic upkeep: journald 128M cap, /var/tmp 7d tmpfiles cleanup, /boot free-space pre-transaction pacman hook (AbortOnFail < 60 MiB), paccache -rk2 hook, weekly thumbnail/cache cleanup, monthly fstrim, scrub, and filtered balance."
+          "Btrfs zstd:3 subvolumes (@, @home, @log, @pkg, optional @snapshots) with noatime,space_cache=v2 and up to 2 Snapper entries booted via btrfs-ro-overlay in monochrome Limine.",
+          "Memory & anti-freeze: adaptive zram (zstd, 100% RAM on <=4 GiB, capped at 8 GiB above), adaptive /tmp tmpfs (256 MiB-4 GiB), coredumpd off, NAutoVTs=3, single OOM guard (earlyoom protecting compositors/games/pipewire/dbus), ananicy-cpp with cachyos-ananicy-rules on CachyOS kernel.",
+          "Kernel & network sysctl: dirty_bytes=256M (64M on <4 GiB), min_free_kbytes=64M (16M on <4 GiB), compaction_proactiveness=0, split_lock_mitigate=0, TCP BBR + fq, tcp_fastopen=3, inotify 524288.",
+          "I/O & desktop hygiene: disk-only udev scheduler rules (ENV{DEVTYPE}==disk: none/mq-deadline/bfq), GNOME tracker/localsearch masked globally, KDE baloo disabled, DefaultTimeoutStopSec=15s.",
+          "Automatic upkeep: journald 128M (24M runtime on <4 GiB), /var/tmp 7d cleanup, /boot free-space pre-transaction hook (< 60 MiB aborts), paccache -rk2 on Install/Upgrade, staggered idle-priority monthly scrub & smart balance (only if unallocated < 20%), weekly cleanup of >30d thumbnails & Trash."
         ]
       },
       {
@@ -60,15 +60,18 @@ const HANDBOOK = {
           "Run sudo kyokai-update to pull fresh scripts, hooks, sysctl, udev rules, timers, and fastfetch configs straight from GitHub — no VPS required."
         ],
         commands: [
-          ["sudo kyokai-update", "Sync custom configs, hooks, rules, and timers from GitHub"],
-          ["kyokai-ctl status", "Btrfs flags, /boot free space, zram, orphans, .pacnew, failed units"],
-          ["sudo kyokai-ctl clean", "Prune pacman cache, logs, and stale >30d thumbnails"],
-          ["sudo kyokai-ctl clean --deep", "Also drop dev caches, keep 1 pkg version, remove orphans"],
-          ["kyokai-ctl export [file]", "Save explicit native package list (pacman -Qqen)"],
+          ["sudo kyokai-update", "Sync custom configs, hooks, rules, and timers from GitHub (non-pacman installs)"],
+          ["kyokai-ctl doctor", "Full health report: kernels, /boot, OOM conflict, Btrfs unallocated, logs"],
+          ["kyokai-ctl status", "Btrfs flags, /boot free, zram, orphans, .pacnew paths, failed units, services"],
+          ["sudo kyokai-ctl clean", "Prune pacman cache, logs, and >30d thumbnails/Trash"],
+          ["sudo kyokai-ctl clean --deep", "Preview and confirm removing dev caches & orphans"],
+          ["sudo kyokai-ctl rollback <num>", "Promote Snapper snapshot #num to writable @"],
+          ["sudo kyokai-ctl balance-smart", "Run light Btrfs balance only when unallocated < 20%"],
+          ["kyokai-ctl export [file]", "Save native (-Qqen) and foreign (-Qqem) package lists"],
           ["sudo kyokai-ctl restore <file>", "Reinstall packages from an exported list"],
-          ["sudo kyokai-ctl rank-mirrors", "Pick top 5 mirrors by real download speed"],
-          ["sudo kyokai-ctl limine-sync", "Rebuild /boot/limine.conf with 1-2 snapshots"],
-          ["sudo kyokai-ctl repo-enable", "Enable [kyokai] repo once Pages DB is published"],
+          ["sudo kyokai-ctl rank-mirrors", "Atomically pick top 5 mirrors by real download speed"],
+          ["sudo kyokai-ctl limine-sync", "Scan all /boot/vmlinuz-* kernels + 1-2 snapshots"],
+          ["sudo kyokai-ctl repo-enable", "Enable signed [kyokai] repo once Pages DB is live"],
           ["kyokai-ctl welcome", "Show community links again"]
         ]
       },
@@ -86,7 +89,7 @@ const HANDBOOK = {
   },
   ru: {
     navLabel: "Содержание",
-    pill: "KyokaiLinux 1.0 · Btrfs zstd:3 · Limine",
+    pill: "KyokaiLinux 1.1 · Btrfs zstd:3 · Limine",
     lead: "Минималистичный форк Arch Linux под малый расход RAM, плавные игры и долгие годы работы без засорения. Пошаговый чёрно-белый установщик, безопасный дуалбут с Windows и обновления прямо с GitHub.",
     ctaGithub: "GitHub",
     ctaTelegram: "Telegram",
@@ -131,11 +134,11 @@ const HANDBOOK = {
         id: "optimization",
         title: "Мало RAM, плавность и чистота годами",
         bullets: [
-          "Btrfs zstd:3 (@, @home, @log, @pkg, опционально @snapshots) с noatime,space_cache=v2,discard=async и 1-2 снэпшотами в чёрно-белом Limine.",
-          "Память и анти-фриз: zram (zstd, до 8 ГБ), ограниченный /tmp (1-4 ГБ от RAM), отключённый coredumpd, earlyoom (берегёт игры и WM, мягко завершает прожорливые вкладки), irqbalance, ananicy-cpp, systemd-oomd.",
-          "Sysctl: dirty_bytes=256M, dirty_background_bytes=64M, min_free_kbytes=64M, compaction_proactiveness=0, split_lock_mitigate=0, TCP BBR + fq, tcp_fastopen=3, inotify 524288.",
-          "Диск и десктоп: udev-планировщики (none для NVMe, mq-deadline для SSD, bfq для HDD), отключённые индексаторы tracker/localsearch/baloo, DefaultTimeoutStopSec=15s.",
-          "Автоуборка: journald 128M, очистка /var/tmp старше 7 дней, проверка свободного места /boot до обновления ядра (< 60 МБ блокирует апдейт), paccache -rk2, еженедельная чистка кэша и миниатюр, ежемесячные fstrim, scrub и balance."
+          "Btrfs zstd:3 (@, @home, @log, @pkg, опционально @snapshots) с noatime,space_cache=v2 и загрузкой снэпшотов через btrfs-ro-overlay (tmpfs-слой поверх RO-снэпшота).",
+          "Память и анти-фриз: адаптивный zram (zstd, 100% RAM при <=4 ГБ, до 8 ГБ выше), /tmp 256 МБ–4 ГБ, отключён coredumpd, NAutoVTs=3, один OOM-защитник (earlyoom без конфликта с systemd-oomd), ananicy-cpp + cachyos-ananicy-rules на CachyOS.",
+          "Sysctl: dirty_bytes=256M (64M при <4 ГБ), min_free_kbytes=64M (16M при <4 ГБ), compaction_proactiveness=0, split_lock_mitigate=0, TCP BBR + fq, tcp_fastopen=3, inotify 524288.",
+          "Диск и десктоп: udev I/O только для дисков (ENV{DEVTYPE}==disk: none/mq-deadline/bfq), глобально замаскированы GNOME tracker/localsearch, отключён baloo, DefaultTimeoutStopSec=15s.",
+          "Автоуборка: journald 128M (24M runtime при <4 ГБ), /var/tmp 7d, хук свободного места /boot (< 60 МБ блокирует апдейт ядра), paccache -rk2 на Install/Upgrade, разнесённые idle-таймеры scrub и умного balance (только если unallocated < 20%), еженедельная чистка миниатюр и Trash (>30 дн.)."
         ]
       },
       {
@@ -145,15 +148,18 @@ const HANDBOOK = {
           "Команда sudo kyokai-update подтягивает свежие скрипты, хуки, sysctl, udev-правила, таймеры и fastfetch прямо с GitHub (VPS не нужен)."
         ],
         commands: [
-          ["sudo kyokai-update", "Обновить конфиги, хуки, правила и таймеры с GitHub"],
-          ["kyokai-ctl status", "Btrfs, место в /boot, zram, сироты, .pacnew, сбои служб"],
-          ["sudo kyokai-ctl clean", "Почистить кэш pacman, логи и старые миниатюры (>30 дн.)"],
-          ["sudo kyokai-ctl clean --deep", "Также удалить dev-кэши, сирот и оставить 1 версию пакетов"],
-          ["kyokai-ctl export [файл]", "Сохранить список установленных пакетов"],
+          ["sudo kyokai-update", "Обновить конфиги/хуки/таймеры с GitHub (если kyokai-core не стоит через pacman)"],
+          ["kyokai-ctl doctor", "Полная проверка здоровья: ядра, /boot, OOM, Btrfs unallocated, логи"],
+          ["kyokai-ctl status", "Btrfs, /boot, zram, сироты, пути .pacnew, failed-юниты, службы"],
+          ["sudo kyokai-ctl clean", "Почистить кэш pacman, логи, миниатюры и Trash (>30 дн.)"],
+          ["sudo kyokai-ctl clean --deep", "Превью и подтверждение чистки dev-кэшей и сирот"],
+          ["sudo kyokai-ctl rollback <num>", "Сделать снэпшот Snapper #num рабочим @"],
+          ["sudo kyokai-ctl balance-smart", "Лёгкий Btrfs balance только если unallocated < 20%"],
+          ["kyokai-ctl export [файл]", "Сохранить списки native (-Qqen) и foreign (-Qqem) пакетов"],
           ["sudo kyokai-ctl restore <файл>", "Вернуть пакеты из сохранённого списка"],
-          ["sudo kyokai-ctl rank-mirrors", "Выбрать топ-5 зеркал по реальной скорости"],
-          ["sudo kyokai-ctl limine-sync", "Пересобрать /boot/limine.conf + 1-2 снэпшота"],
-          ["sudo kyokai-ctl repo-enable", "Подключить [kyokai], когда база появится на Pages"],
+          ["sudo kyokai-ctl rank-mirrors", "Атомарно выбрать топ-5 зеркал по реальной скорости"],
+          ["sudo kyokai-ctl limine-sync", "Найти все /boot/vmlinuz-* + 1-2 снэпшота"],
+          ["sudo kyokai-ctl repo-enable", "Подключить подписанный [kyokai], когда база появится на Pages"],
           ["kyokai-ctl welcome", "Показать ссылки и приветствие заново"]
         ]
       },
@@ -171,7 +177,7 @@ const HANDBOOK = {
   },
   ja: {
     navLabel: "目次",
-    pill: "KyokaiLinux 1.0 · Btrfs zstd:3 · Limine",
+    pill: "KyokaiLinux 1.1 · Btrfs zstd:3 · Limine",
     lead: "省メモリ・ゲーム応答性・長期運用を重視した軽量 Arch Linux フォーク。モノクロのステップ式インストーラー、安全なデュアルブート、GitHub 経由の更新機能。",
     ctaGithub: "GitHub",
     ctaTelegram: "Telegram",
@@ -238,7 +244,7 @@ const HANDBOOK = {
   },
   es: {
     navLabel: "Contenido",
-    pill: "KyokaiLinux 1.0 · Btrfs zstd:3 · Limine",
+    pill: "KyokaiLinux 1.1 · Btrfs zstd:3 · Limine",
     lead: "Fork minimalista de Arch Linux enfocado en poca RAM, juegos fluidos y limpieza durante años. Instalador paso a paso en blanco y negro y actualizaciones desde GitHub.",
     ctaGithub: "GitHub",
     ctaTelegram: "Telegram",
@@ -305,7 +311,7 @@ const HANDBOOK = {
   },
   zh: {
     navLabel: "目录",
-    pill: "KyokaiLinux 1.0 · Btrfs zstd:3 · Limine",
+    pill: "KyokaiLinux 1.1 · Btrfs zstd:3 · Limine",
     lead: "面向低内存占用、游戏响应与长期整洁的极简 Arch Linux 分支。黑白分步安装器、安全的 Windows 双系统以及来自 GitHub 的直接更新。",
     ctaGithub: "GitHub",
     ctaTelegram: "Telegram",

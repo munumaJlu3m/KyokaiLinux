@@ -151,7 +151,20 @@ pub fn parse_lspci_gpus(text: &str) -> Vec<GpuInfo> {
             .map(|(_, rest)| rest.trim().to_string())
             .unwrap_or_else(|| line.trim().to_string());
         let (vendor, recommended) = if lower.contains("[10de:") {
-            ("NVIDIA".to_string(), GpuChoice::NvidiaOpen)
+            let legacy_nvidia = lower.contains("gtx 9")
+                || lower.contains("gtx 10")
+                || lower.contains("gt 7")
+                || lower.contains("gt 10")
+                || lower.contains("gm10")
+                || lower.contains("gm20")
+                || lower.contains("gp10")
+                || lower.contains("gk10")
+                || lower.contains("gk20");
+            if legacy_nvidia {
+                ("NVIDIA".to_string(), GpuChoice::NvidiaNouveau)
+            } else {
+                ("NVIDIA".to_string(), GpuChoice::NvidiaOpen)
+            }
         } else if lower.contains("[1002:") {
             ("AMD".to_string(), GpuChoice::Amd)
         } else if lower.contains("[1af4:") {
@@ -161,7 +174,18 @@ pub fn parse_lspci_gpus(text: &str) -> Vec<GpuInfo> {
         } else if lower.contains("[80ee:") {
             ("VirtualBox".to_string(), GpuChoice::VirtualBox)
         } else if lower.contains("[8086:") {
-            ("Intel".to_string(), GpuChoice::IntelModern)
+            let legacy_intel = lower.contains("hd graphics 2")
+                || lower.contains("hd graphics 3")
+                || lower.contains("hd graphics 4")
+                || lower.contains("gma ")
+                || lower.contains("haswell")
+                || lower.contains("ivy bridge")
+                || lower.contains("sandy bridge");
+            if legacy_intel {
+                ("Intel".to_string(), GpuChoice::IntelLegacy)
+            } else {
+                ("Intel".to_string(), GpuChoice::IntelModern)
+            }
         } else if lower.contains("nvidia") || lower.contains("geforce") {
             ("NVIDIA".to_string(), GpuChoice::NvidiaOpen)
         } else if lower.contains("amd") || lower.contains("radeon") || lower.contains("advanced micro devices") {
@@ -360,7 +384,6 @@ pub fn detect_windows_on_disk(
     firmware: FirmwareMode,
     check_efi_files: bool,
 ) -> Option<WindowsInfo> {
-    let ntfs_part = partitions.iter().find(|p| p.is_windows && !p.is_windows_recovery)?;
     let esp_part = partitions.iter().find(|p| p.is_esp);
     let mut has_efi_bootmgr = false;
     if let Some(esp) = esp_part {
@@ -368,6 +391,20 @@ pub fn detect_windows_on_disk(
             has_efi_bootmgr = check_esp_for_windows_efi(esp);
         } else if pt_type == "gpt" {
             has_efi_bootmgr = true;
+        }
+    }
+    let ntfs_part = partitions.iter().find(|p| {
+        p.is_windows
+            && !p.is_windows_recovery
+            && (has_efi_bootmgr
+                || p.label.to_lowercase().contains("windows")
+                || p.label.to_lowercase().contains("system")
+                || p.label.to_lowercase() == "os")
+    })?;
+    if pt_type == "gpt" && check_efi_files && esp_part.is_some() && !has_efi_bootmgr {
+        let lbl = ntfs_part.label.to_lowercase();
+        if !lbl.contains("windows") && lbl != "os" {
+            return None;
         }
     }
     let boot_mode = if pt_type == "gpt" && esp_part.is_some() {
@@ -451,25 +488,42 @@ fn read_sfdisk_layout(disk_path: &str) -> Option<(String, u64, u64, u64, Vec<(St
 }
 
 fn detect_live_boot_disk() -> Option<String> {
-    for target in ["/run/archiso/bootmnt", "/run/kyokai/bootmnt"] {
+    for target in ["/run/archiso/bootmnt", "/run/archiso/loop_mnt", "/run/kyokai/bootmnt"] {
         if let Ok(out) = Command::new("findmnt")
             .args(["-n", "-o", "SOURCE", target])
             .output()
+            && out.status.success()
         {
-            if out.status.success() {
-                let src = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                if src.starts_with("/dev/") {
-                    if let Ok(pk) = Command::new("lsblk")
-                        .args(["-n", "-o", "PKNAME", &src])
+            let mut src = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if src.starts_with("/dev/loop")
+                && let Ok(lo) = Command::new("losetup")
+                    .args(["-n", "-O", "BACK-FILE", &src])
+                    .output()
+            {
+                let back = String::from_utf8_lossy(&lo.stdout).trim().to_string();
+                if !back.is_empty()
+                    && let Ok(df) = Command::new("df")
+                        .args(["--output=source", &back])
                         .output()
-                    {
-                        let parent = String::from_utf8_lossy(&pk.stdout).trim().to_string();
-                        if !parent.is_empty() {
-                            return Some(format!("/dev/{}", parent));
-                        }
+                    && let Some(dev_line) = String::from_utf8_lossy(&df.stdout).lines().nth(1)
+                {
+                    let dev = dev_line.trim();
+                    if dev.starts_with("/dev/") {
+                        src = dev.to_string();
                     }
-                    return Some(src);
                 }
+            }
+            if src.starts_with("/dev/") {
+                if let Ok(pk) = Command::new("lsblk")
+                    .args(["-n", "-o", "PKNAME", &src])
+                    .output()
+                {
+                    let parent = String::from_utf8_lossy(&pk.stdout).trim().to_string();
+                    if !parent.is_empty() {
+                        return Some(format!("/dev/{}", parent));
+                    }
+                }
+                return Some(src);
             }
         }
     }
@@ -572,13 +626,18 @@ pub fn probe_disks(firmware: FirmwareMode) -> Vec<DiskInfo> {
                 || (fstype == "vfat" && child.mountpoint == Some("/boot/efi".to_string()));
             let is_windows_recovery = ptype == GPT_WIN_RECOVERY_GUID
                 || part_label.to_lowercase().contains("recovery");
+            let label_lower = part_label.to_lowercase();
             let is_windows = (fstype == "ntfs"
                 && (ptype == GPT_WIN_BASIC_GUID
                     || ptype == "0x7"
                     || ptype == "0x07"
                     || ptype == "7"
                     || ptype.is_empty()))
-                && !is_windows_recovery;
+                && !is_windows_recovery
+                && (label_lower.contains("windows")
+                    || label_lower.contains("system")
+                    || label_lower == "os"
+                    || ptype == GPT_WIN_BASIC_GUID);
             partitions.push(PartitionInfo {
                 number: parse_partition_number(&cpath),
                 path: cpath,
@@ -642,7 +701,7 @@ pub fn probe_system() -> SystemProbe {
 
 pub fn get_blkid_tag(partition: &str, tag: &str) -> Option<String> {
     let out = Command::new("blkid")
-        .args(["-s", tag, "-o", "value", partition])
+        .args(["-p", "-s", tag, "-o", "value", partition])
         .output()
         .ok()?;
     if !out.status.success() {

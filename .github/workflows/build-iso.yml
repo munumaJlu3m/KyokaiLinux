@@ -40,8 +40,9 @@ jobs:
       - name: Build kyokai-core pacman repo package
         run: |
           useradd -m builder
-          chown -R builder:builder /__w/KyokaiLinux/KyokaiLinux/out /__w/KyokaiLinux/KyokaiLinux/repo /__w/KyokaiLinux/KyokaiLinux/installer/target
-          su - builder -c "cd /__w/KyokaiLinux/KyokaiLinux && bash scripts/build-repo.sh"
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          chown -R builder:builder "$GITHUB_WORKSPACE/out" "$GITHUB_WORKSPACE/repo" "$GITHUB_WORKSPACE/installer/target"
+          su - builder -c "cd '$GITHUB_WORKSPACE' && bash scripts/build-repo.sh"
       - name: Upload ISO and repo artifacts
         uses: actions/upload-artifact@v5
         with:

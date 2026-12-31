@@ -1,0 +1,10 @@
+run_latehook() {
+    [ -d /new_root ] || return 0
+    if btrfs property get -ts /new_root ro 2>/dev/null | grep -q 'ro=true'; then
+        mkdir -p /run/kyokai-ro /run/kyokai-ovl
+        mount -t tmpfs -o mode=0755,size=50% tmpfs /run/kyokai-ovl
+        mkdir -p /run/kyokai-ovl/upper /run/kyokai-ovl/work
+        mount --move /new_root /run/kyokai-ro
+        mount -t overlay -o lowerdir=/run/kyokai-ro,upperdir=/run/kyokai-ovl/upper,workdir=/run/kyokai-ovl/work overlay /new_root
+    fi
+}

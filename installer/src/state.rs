@@ -1,7 +1,7 @@
 use crate::catalog::DESKTOPS;
 use crate::disk::{RollbackStack, validate_target};
 use crate::i18n::{UiLang, strings};
-use crate::mirror::{RankedMirror, collect_candidates, rank_mirrors};
+use crate::mirror::RankedMirror;
 use crate::model::{
     DiskInfo, ESP_SIZE_MIB, GpuChoice, InstallConfig, InstallTargetMode, KernelChoice,
     MIN_ROOT_BYTES, NetworkStack, SystemProbe,
@@ -92,7 +92,7 @@ pub enum Modal {
 pub enum InstallMessage {
     Progress(f64, String),
     Log(String),
-    Finished(Result<(), String>),
+    Finished(Result<(), String>, RollbackStack),
 }
 
 pub struct App {
@@ -117,7 +117,11 @@ pub struct App {
     pub mirror_options: Vec<RankedMirror>,
     pub mirror_cursor: usize,
     pub mirrors_probed: bool,
+    pub mirror_probing: bool,
+    pub start_mirror_probe_requested: bool,
     pub summary_cursor: usize,
+    pub done_cursor: usize,
+    pub reboot_requested: bool,
     pub modal: Option<Modal>,
     pub install_progress: f64,
     pub install_stage: String,
@@ -139,17 +143,18 @@ impl App {
             .iter()
             .position(|g| *g == suggested_gpu)
             .unwrap_or(0);
-        let mut config = InstallConfig::default();
-        config.firmware = probe.firmware;
-        config.gpu = suggested_gpu;
+        let mut config = InstallConfig {
+            firmware: probe.firmware,
+            gpu: suggested_gpu,
+            ..InstallConfig::default()
+        };
         let target_options = build_target_options(&probe);
         if let Some(first_safe) = target_options
             .iter()
             .position(|o| matches!(o, TargetOption::UseFreeSpace { .. }))
+            && let Some(t) = option_to_target(&target_options[first_safe])
         {
-            if let Some(t) = option_to_target(&target_options[first_safe]) {
-                config.target = Some(t);
-            }
+            config.target = Some(t);
         }
         let target_cursor = target_options
             .iter()
@@ -177,7 +182,11 @@ impl App {
             mirror_options: Vec::new(),
             mirror_cursor: 0,
             mirrors_probed: false,
+            mirror_probing: false,
+            start_mirror_probe_requested: false,
             summary_cursor: 0,
+            done_cursor: 0,
+            reboot_requested: false,
             modal: None,
             install_progress: 0.0,
             install_stage: String::new(),
@@ -202,11 +211,11 @@ impl App {
     }
 
     pub fn ensure_mirrors_probed(&mut self) {
-        if self.mirrors_probed {
+        if self.mirrors_probed || self.mirror_probing {
             return;
         }
-        self.mirrors_probed = true;
         if self.dry_run {
+            self.mirrors_probed = true;
             self.mirror_options = vec![
                 RankedMirror {
                     url: "https://mirror.yandex.ru/archlinux/$repo/os/$arch".to_string(),
@@ -223,8 +232,8 @@ impl App {
             ];
             return;
         }
-        let candidates = collect_candidates();
-        self.mirror_options = rank_mirrors(&candidates, 5);
+        self.mirror_probing = true;
+        self.start_mirror_probe_requested = true;
     }
 
     pub fn timezone_regions(&self) -> Vec<String> {
@@ -330,6 +339,7 @@ impl App {
             Screen::Gaming => self.gaming_cursor = self.gaming_cursor.saturating_sub(1),
             Screen::Mirror => self.mirror_cursor = self.mirror_cursor.saturating_sub(1),
             Screen::Summary => self.summary_cursor = self.summary_cursor.saturating_sub(1),
+            Screen::Done => self.done_cursor = self.done_cursor.saturating_sub(1),
             _ => {}
         }
     }
@@ -397,6 +407,11 @@ impl App {
             Screen::Summary => {
                 if self.summary_cursor < 1 {
                     self.summary_cursor += 1;
+                }
+            }
+            Screen::Done => {
+                if self.done_cursor < 1 {
+                    self.done_cursor += 1;
                 }
             }
             _ => {}
@@ -469,31 +484,43 @@ impl App {
                 self.screen = Screen::Hostname;
             }
             Screen::Hostname => {
-                let h = self.config.hostname.trim();
-                if h.is_empty() || !h.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+                let h = self.config.hostname.trim().to_string();
+                if h.is_empty()
+                    || h.starts_with('-')
+                    || h.ends_with('-')
+                    || !h.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+                {
                     self.modal = Some(Modal::ErrorBanner(
-                        "Use ASCII letters, digits, or hyphens.".to_string(),
+                        "Use ASCII letters, digits, or inner hyphens.".to_string(),
                     ));
                 } else {
+                    self.config.hostname = h;
                     self.screen = Screen::Username;
                 }
             }
             Screen::Username => {
-                let u = self.config.username.trim();
+                let u = self.config.username.trim().to_string();
+                let reserved = matches!(
+                    u.as_str(),
+                    "root" | "greeter" | "nobody" | "bin" | "daemon" | "http" | "ftp" | "mail"
+                ) || u.starts_with("systemd-");
                 if u.is_empty()
+                    || u.starts_with('-')
+                    || reserved
                     || !u
                         .chars()
                         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
                 {
                     self.modal = Some(Modal::ErrorBanner(
-                        "Use lowercase ASCII letters, digits, _ or -.".to_string(),
+                        "Use a non-reserved lowercase name starting with a letter/digit.".to_string(),
                     ));
                 } else {
+                    self.config.username = u;
                     self.screen = Screen::Password;
                 }
             }
             Screen::Password => {
-                if self.config.password.len() < 4 {
+                if self.config.password.chars().count() < 4 {
                     self.modal = Some(Modal::ErrorBanner(
                         "Password must be at least 4 characters.".to_string(),
                     ));
@@ -571,7 +598,12 @@ impl App {
                 self.start_install_requested = true;
             }
             Screen::Installing => {}
-            Screen::Done => self.should_quit = true,
+            Screen::Done => {
+                if self.install_done_ok && !self.dry_run && self.done_cursor == 0 {
+                    self.reboot_requested = true;
+                }
+                self.should_quit = true;
+            }
         }
     }
 }
@@ -612,8 +644,7 @@ pub fn build_target_options(probe: &SystemProbe) -> Vec<TargetOption> {
         let existing_esp = disk
             .partitions
             .iter()
-            .find(|p| p.is_esp && win_esp.as_deref() != Some(&p.path))
-            .or_else(|| disk.partitions.iter().find(|p| p.is_esp))
+            .find(|p| p.is_esp && win_esp.as_deref() != Some(&p.path) && p.size_bytes >= 256 * 1024 * 1024)
             .map(|p| p.path.clone());
         for p in &disk.partitions {
             let safe_linux = !p.is_esp

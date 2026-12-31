@@ -95,6 +95,10 @@ fn detects_hybrid_and_intel_gpus_correctly() {
     let hybrid = "00:02.0 VGA compatible controller [0300]: Intel Corporation Alder Lake-P [8086:46a6]\n01:00.0 3D controller [0302]: NVIDIA Corporation GA107M [10de:25a2]\n";
     let gpus = parse_lspci_gpus(hybrid);
     assert_eq!(suggest_gpu_choice(&gpus), GpuChoice::HybridIntelNvidia);
+    let pascal = "01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GP106 [GeForce GTX 1060 6GB] [10de:1c03]";
+    assert_eq!(suggest_gpu_choice(&parse_lspci_gpus(pascal)), GpuChoice::NvidiaNouveau);
+    let intel_old = "00:02.0 VGA compatible controller [0300]: Intel Corporation Haswell-ULT Integrated Graphics Controller HD Graphics 4400 [8086:0a16]";
+    assert_eq!(suggest_gpu_choice(&parse_lspci_gpus(intel_old)), GpuChoice::IntelLegacy);
     let intel = "00:02.0 VGA compatible controller [0300]: Intel Corporation UHD Graphics 770 [8086:4680]";
     let g2 = parse_lspci_gpus(intel);
     assert_eq!(g2[0].vendor, "Intel");
@@ -201,7 +205,7 @@ fn cachyos_kernel_and_timezone_split_work() {
     assert!(crate::install::generate_pacman_conf(true, true).contains("[cachyos]"));
     assert!(crate::install::generate_pacman_conf(false, true).contains("[multilib]"));
     assert!(!crate::install::generate_pacman_conf(false, false).contains("[cachyos]"));
-    assert!(crate::install::generate_sysctl_config().contains("tcp_congestion_control = bbr"));
+    assert!(crate::install::generate_sysctl_config(16384).contains("vm.dirty_bytes"));
     assert!(crate::install::generate_bootspace_hook().contains("AbortOnFail"));
     let probe = crate::model::SystemProbe {
         firmware: FirmwareMode::Uefi,
@@ -235,9 +239,11 @@ fn desktop_catalog_branding_and_languages_are_valid() {
     assert_eq!(find_desktop("hyprland").display_manager, Some("greetd"));
     let base = base_packages(KernelChoice::Linux, "amd", true, true, NetworkStack::NetworkManager);
     assert!(base.contains(&"earlyoom"));
-    assert!(base.contains(&"irqbalance"));
-    assert!(base.contains(&"ananicy-cpp"));
     assert!(base.contains(&"wqy-microhei"));
+    assert!(!base_packages(KernelChoice::Linux, "amd", false, false, NetworkStack::SystemdNetworkdIwd).contains(&"wqy-microhei"));
+    assert!(crate::install::dm_enable_script("ly").contains("ly@tty2.service"));
+    assert!(crate::install::generate_sysctl_config(16384).contains("tcp_congestion_control = bbr"));
+    assert!(crate::install::generate_sysctl_config(2048).contains("min_free_kbytes = 16384"));
     assert!(gpu_packages(GpuChoice::NvidiaOpen, KernelChoice::LinuxZen).contains(&"nvidia-open-dkms"));
     assert_eq!(OS_NAME, "KyokaiLinux");
     assert!(generate_os_release().contains("NAME=\"KyokaiLinux\""));
@@ -248,6 +254,33 @@ fn desktop_catalog_branding_and_languages_are_valid() {
     for lang in UiLang::ALL {
         assert!(!strings(lang).step_summary.is_empty());
     }
+}
+
+#[test]
+fn input_validation_trims_and_blocks_reserved_users() {
+    let probe = crate::model::SystemProbe {
+        firmware: FirmwareMode::Uefi,
+        disks: vec![],
+        gpus: vec![],
+        cpu_vendor: "intel".to_string(),
+        total_ram_mib: 8192,
+        network_online: true,
+        windows_hosts: vec![],
+        timezones: vec!["UTC".to_string()],
+    };
+    let mut app = crate::state::App::new(probe, true);
+    app.screen = crate::state::Screen::Username;
+    app.config.username = "  root  ".to_string();
+    app.advance();
+    assert_eq!(app.screen, crate::state::Screen::Username);
+    app.modal = None;
+    app.config.username = "  lain  ".to_string();
+    app.advance();
+    assert_eq!(app.config.username, "lain");
+    assert_eq!(app.screen, crate::state::Screen::Password);
+    app.config.password = "\u{00e9}\u{00e9}".to_string();
+    app.advance();
+    assert_eq!(app.screen, crate::state::Screen::Password);
 }
 
 #[test]

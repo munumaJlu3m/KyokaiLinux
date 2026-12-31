@@ -1,0 +1,11 @@
+build() {
+    add_module overlay
+    add_binary btrfs
+    add_runscript
+}
+
+help() {
+    cat <<HELPEOF
+Mounts a writable tmpfs overlay on top of a read-only Btrfs snapshot root.
+HELPEOF
+}

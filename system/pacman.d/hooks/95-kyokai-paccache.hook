@@ -1,7 +1,6 @@
 [Trigger]
-Operation = Upgrade
 Operation = Install
-Operation = Remove
+Operation = Upgrade
 Type = Package
 Target = *
 

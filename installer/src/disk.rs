@@ -3,6 +3,7 @@ use crate::model::{
     RollbackAction, format_bytes,
 };
 use crate::probe::{get_fs_uuid, get_partuuid, parse_partition_number};
+pub use kyokai_installer::BTRFS_OPTS;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -11,7 +12,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const MOUNT_ROOT: &str = "/mnt/kyokai-target";
 pub const ROLLBACK_DIR: &str = "/tmp/kyokai-rollback";
 pub const JOURNAL_FILE: &str = "/tmp/kyokai-rollback/journal.json";
-pub const BTRFS_OPTS: &str = "noatime,compress=zstd:3,space_cache=v2,discard=async";
 
 #[derive(Debug, Clone)]
 pub struct PreparedStorage {
@@ -386,10 +386,12 @@ fn wait_for_node(path: &str) -> Result<(), String> {
 pub fn prepare_storage(
     config: &InstallConfig,
     disk_pt_type: &str,
+    sector_size: u64,
     rollback: &mut RollbackStack,
     dry_run: bool,
     log: &mut dyn FnMut(String),
 ) -> Result<PreparedStorage, String> {
+    let sec = sector_size.max(512);
     let target = config
         .target
         .as_ref()
@@ -482,13 +484,13 @@ pub fn prepare_storage(
                 if disk_pt_type == "none" {
                     run_checked("sgdisk", &["--zap-all", disk_path], log)?;
                 }
-                let start_sec = start_bytes.div_ceil(512);
-                let end_sec = end_bytes / 512;
-                let esp_sectors = ESP_SIZE_MIB * 1024 * 1024 / 512;
+                let start_sec = start_bytes.div_ceil(sec);
+                let end_sec = end_bytes / sec;
+                let esp_sectors = (ESP_SIZE_MIB * 1024 * 1024).div_ceil(sec);
                 let mut cursor_sec = start_sec;
                 if config.firmware == FirmwareMode::Bios {
                     let bios_num = next_free_gpt_number(disk_path)?;
-                    let bios_end = cursor_sec + BIOS_BOOT_MIB * 1024 * 1024 / 512 - 1;
+                    let bios_end = cursor_sec + (BIOS_BOOT_MIB * 1024 * 1024).div_ceil(sec) - 1;
                     run_checked(
                         "sgdisk",
                         &[
@@ -675,6 +677,7 @@ pub fn prepare_storage(
     rollback.push(RollbackAction::Unmount {
         mountpoint: PathBuf::from(format!("{}/boot", MOUNT_ROOT)),
     });
+    let _ = Command::new("udevadm").arg("settle").status();
     let root_uuid = get_fs_uuid(&root_partition)
         .ok_or_else(|| format!("Could not determine UUID of {}", root_partition))?;
     let boot_uuid = get_fs_uuid(&boot_partition)

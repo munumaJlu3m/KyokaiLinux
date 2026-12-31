@@ -47,8 +47,11 @@ Telegram: https://t.me/kyokailinux
 
 ```bash
 sudo kyokai-update
+kyokai-ctl doctor
 kyokai-ctl status
 sudo kyokai-ctl clean --deep
+sudo kyokai-ctl rollback <snapshot-number>
+sudo kyokai-ctl balance-smart
 kyokai-ctl export
 sudo kyokai-ctl restore ~/.config/kyokai/packages.txt
 sudo kyokai-ctl rank-mirrors

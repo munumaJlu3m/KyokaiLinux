@@ -9,10 +9,26 @@ JOBS="${JOBS:-$(nproc)}"
 mkdir -p "$BUILD_DIR" "$OUT_DIR"
 cd "$BUILD_DIR"
 
+MAJOR="${KVER_SHORT%%.*}"
+TARBALL="linux-${KVER_SHORT}.tar.xz"
+BASE_URL="https://cdn.kernel.org/pub/linux/kernel/v${MAJOR}.x"
+
+if [ ! -f "$TARBALL" ]; then
+    curl -fsSL "${BASE_URL}/${TARBALL}" -o "$TARBALL"
+fi
+curl -fsSL "${BASE_URL}/sha256sums.asc" -o sha256sums.asc
+EXPECTED_SHA="$(awk -v t="$TARBALL" '$2 == t {print $1}' sha256sums.asc | head -n 1)"
+if [ -z "$EXPECTED_SHA" ]; then
+    echo "Could not find SHA256 for ${TARBALL} in sha256sums.asc"
+    exit 1
+fi
+ACTUAL_SHA="$(sha256sum "$TARBALL" | awk '{print $1}')"
+if [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
+    echo "SHA256 mismatch for ${TARBALL}"
+    exit 1
+fi
+
 if [ ! -d "linux-${KVER_SHORT}" ]; then
-    MAJOR="${KVER_SHORT%%.*}"
-    TARBALL="linux-${KVER_SHORT}.tar.xz"
-    curl -fsSL "https://cdn.kernel.org/pub/linux/kernel/v${MAJOR}.x/${TARBALL}" -o "$TARBALL"
     tar -xf "$TARBALL"
 fi
 
@@ -24,14 +40,14 @@ arch=('x86_64')
 url='https://github.com/munumaJlu3m/KyokaiLinux'
 license=('GPL-2.0-only')
 makedepends=('bc' 'cpio' 'gettext' 'libelf' 'pahole' 'perl' 'python' 'tar' 'xz' 'zstd')
-options=('!strip')
+options=('!strip' '!debug')
 
 build() {
     cd "\$startdir/linux-\${pkgver}"
     make x86_64_defconfig
     scripts/kconfig/merge_config.sh -m .config "$REPO_ROOT/kernel/gaming-10400f/config.fragment"
     make olddefconfig
-    KCFLAGS="-O3 -march=skylake -mtune=skylake -pipe" make -j"${JOBS}" bzImage modules
+    KCFLAGS="-O2 -march=skylake -mtune=skylake -pipe" make -j"${JOBS}" bzImage modules
 }
 
 package_linux-kyokai-gaming() {
@@ -40,10 +56,17 @@ package_linux-kyokai-gaming() {
     cd "\$startdir/linux-\${pkgver}"
     local kernver
     kernver="\$(make -s kernelrelease)"
+    local moddir="\$pkgdir/usr/lib/modules/\${kernver}"
+    install -Dm644 arch/x86/boot/bzImage "\$moddir/vmlinuz"
     install -Dm644 arch/x86/boot/bzImage "\$pkgdir/boot/vmlinuz-linux-kyokai-gaming"
     make INSTALL_MOD_PATH="\$pkgdir/usr" INSTALL_MOD_STRIP=1 modules_install
-    rm -f "\$pkgdir/usr/lib/modules/\${kernver}/build"
-    printf 'linux-kyokai-gaming\n' | install -Dm644 /dev/stdin "\$pkgdir/usr/lib/modules/\${kernver}/pkgbase"
+    rm -f "\$moddir/build"
+    printf 'linux-kyokai-gaming\n' | install -Dm644 /dev/stdin "\$moddir/pkgbase"
+    printf '%s\n' \
+        'ALL_kver="/boot/vmlinuz-linux-kyokai-gaming"' \
+        "PRESETS=('default')" \
+        "default_image=\"/boot/initramfs-linux-kyokai-gaming.img\"" \
+        | install -Dm644 /dev/stdin "\$pkgdir/etc/mkinitcpio.d/linux-kyokai-gaming.preset"
 }
 
 package_linux-kyokai-gaming-headers() {
@@ -59,6 +82,9 @@ package_linux-kyokai-gaming-headers() {
     cp -t "\$builddir" -a scripts include
     cp -t "\$builddir/arch/x86" -a arch/x86/include
     install -Dt "\$builddir/arch/x86/kernel" -m644 arch/x86/kernel/asm-offsets.s
+    if [ -x tools/objtool/objtool ]; then
+        install -Dt "\$builddir/tools/objtool" -m755 tools/objtool/objtool
+    fi
 }
 EOF
 

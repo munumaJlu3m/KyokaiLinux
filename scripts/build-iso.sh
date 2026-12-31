@@ -54,6 +54,8 @@ cp "$REPO_ROOT/system/systemd/journald.conf.d/00-kyokai.conf" "$WORK_DIR/airootf
 
 mount --bind "$WORK_DIR/airootfs" "$WORK_DIR/airootfs"
 arch-chroot "$WORK_DIR/airootfs" locale-gen
+arch-chroot "$WORK_DIR/airootfs" pacman-key --init
+arch-chroot "$WORK_DIR/airootfs" pacman-key --populate archlinux
 arch-chroot "$WORK_DIR/airootfs" systemctl enable NetworkManager.service
 KVER="$(basename "$(find "$WORK_DIR/airootfs/usr/lib/modules" -mindepth 1 -maxdepth 1 -type d | head -n 1)")"
 arch-chroot "$WORK_DIR/airootfs" mkinitcpio -c /etc/mkinitcpio-live.conf -k "$KVER" -g /boot/initramfs-linux.img
