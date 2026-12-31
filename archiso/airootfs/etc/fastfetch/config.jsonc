@@ -1,0 +1,61 @@
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  "logo": {
+    "type": "file",
+    "source": "/etc/kyokai/logo.txt",
+    "padding": {
+      "top": 1,
+      "left": 1,
+      "right": 3
+    },
+    "color": {
+      "1": "38;2;126;140;168",
+      "2": "38;2;168;59;74"
+    }
+  },
+  "display": {
+    "separator": " :: ",
+    "color": {
+      "keys": "38;2;111;163;136",
+      "title": "38;2;232;236;245"
+    }
+  },
+  "modules": [
+    {
+      "type": "custom",
+      "format": "Kyōkai [境界]"
+    },
+    {
+      "type": "separator",
+      "string": "─"
+    },
+    {
+      "type": "os",
+      "key": "OS"
+    },
+    {
+      "type": "kernel",
+      "key": "Kernel"
+    },
+    {
+      "type": "uptime",
+      "key": "Uptime"
+    },
+    {
+      "type": "packages",
+      "key": "Packages"
+    },
+    {
+      "type": "shell",
+      "key": "Shell"
+    },
+    {
+      "type": "memory",
+      "key": "Memory"
+    },
+    {
+      "type": "colors",
+      "symbol": "square"
+    }
+  ]
+}

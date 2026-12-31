@@ -1,0 +1,8 @@
+/installer/target
+/build
+/out
+*.iso
+*.img
+*.zst
+*.tmp
+.DS_Store

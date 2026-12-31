@@ -1,0 +1,16 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = linux
+Target = linux-zen
+Target = linux-lts
+Target = intel-ucode
+Target = amd-ucode
+Target = limine
+
+[Action]
+Description = Syncing Kyōkai [境界] Limine boot configuration...
+When = PostTransaction
+Exec = /usr/local/bin/kyokai-ctl limine-sync

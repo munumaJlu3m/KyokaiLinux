@@ -1,0 +1,6 @@
+[Unit]
+Description=Kyōkai [境界] Monthly Btrfs Scrub
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/btrfs scrub start -B /

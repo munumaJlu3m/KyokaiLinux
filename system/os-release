@@ -1,0 +1,10 @@
+NAME="Kyōkai [境界]"
+PRETTY_NAME="Kyōkai [境界]"
+ID=kyokai
+ID_LIKE=arch
+BUILD_ID=rolling
+ANSI_COLOR="38;2;168;59;74"
+HOME_URL="https://github.com/munumaJlu3m/KyokaiLinux"
+SUPPORT_URL="https://github.com/munumaJlu3m/KyokaiLinux/issues"
+BUG_REPORT_URL="https://github.com/munumaJlu3m/KyokaiLinux/issues"
+LOGO=kyokai

@@ -1,0 +1,6 @@
+[Unit]
+Description=Kyōkai [境界] Weekly Cache and Log Cleanup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/kyokai-ctl clean --auto

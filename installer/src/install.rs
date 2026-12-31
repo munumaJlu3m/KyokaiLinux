@@ -1,0 +1,663 @@
+use crate::catalog::{base_packages, find_desktop, gpu_packages};
+use crate::disk::{BTRFS_OPTS, MOUNT_ROOT, PreparedStorage, RollbackStack, prepare_storage};
+use crate::model::{
+    FirmwareMode, GpuChoice, InstallConfig, OS_ID, OS_NAME, SystemProbe,
+};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BootMeta {
+    pub kernel_vmlinuz: String,
+    pub kernel_initramfs: String,
+    pub root_uuid: String,
+    pub cpu_ucode: Option<String>,
+    pub extra_cmdline: String,
+    pub windows_esp_partuuid: Option<String>,
+    pub timeout_secs: u32,
+    pub enable_snapper: bool,
+}
+
+pub fn generate_fstab(storage: &PreparedStorage, enable_snapper: bool) -> String {
+    let mut out = String::new();
+    out.push_str(&format!(
+        "UUID={} / btrfs rw,subvol=@,{} 0 0\n",
+        storage.root_uuid, BTRFS_OPTS
+    ));
+    out.push_str(&format!(
+        "UUID={} /home btrfs rw,subvol=@home,{} 0 0\n",
+        storage.root_uuid, BTRFS_OPTS
+    ));
+    out.push_str(&format!(
+        "UUID={} /var/log btrfs rw,subvol=@log,{} 0 0\n",
+        storage.root_uuid, BTRFS_OPTS
+    ));
+    out.push_str(&format!(
+        "UUID={} /var/cache/pacman/pkg btrfs rw,subvol=@pkg,{} 0 0\n",
+        storage.root_uuid, BTRFS_OPTS
+    ));
+    if enable_snapper {
+        out.push_str(&format!(
+            "UUID={} /.snapshots btrfs rw,subvol=@snapshots,{} 0 0\n",
+            storage.root_uuid, BTRFS_OPTS
+        ));
+    }
+    out.push_str(&format!(
+        "UUID={} /boot vfat rw,relatime,fmask=0077,dmask=0077,codepage=437,iocharset=ascii,shortname=mixed,utf8,errors=remount-ro 0 2\n",
+        storage.boot_uuid
+    ));
+    out.push_str("tmpfs /tmp tmpfs defaults,nosuid,nodev,size=50% 0 0\n");
+    out
+}
+
+pub fn generate_limine_conf(meta: &BootMeta) -> String {
+    let mut out = String::new();
+    out.push_str(&format!("timeout: {}\n", meta.timeout_secs));
+    out.push_str("verbose: no\n");
+    out.push_str("remember_last_entry: yes\n");
+    out.push_str("interface_branding: Kyōkai [境界]\n");
+    out.push_str("interface_branding_colour: 4\n");
+    out.push_str("term_palette: 0a0b10;a83b4a;6fa388;c29b59;687086;8c7a9b;6f97a3;cfd6e6\n");
+    out.push_str("term_background: 0a0b10\n");
+    out.push_str("term_foreground: cfd6e6\n");
+    out.push_str("\n");
+    let mut cmdline = format!(
+        "root=UUID={} rootflags=subvol=@,{} rw quiet loglevel=3",
+        meta.root_uuid, BTRFS_OPTS
+    );
+    if !meta.extra_cmdline.trim().is_empty() {
+        cmdline.push(' ');
+        cmdline.push_str(meta.extra_cmdline.trim());
+    }
+    out.push_str(&format!("/{}\n", OS_NAME));
+    out.push_str("    protocol: linux\n");
+    out.push_str(&format!("    path: boot():/{}\n", meta.kernel_vmlinuz));
+    if let Some(ucode) = &meta.cpu_ucode {
+        out.push_str(&format!("    module_path: boot():/{}\n", ucode));
+    }
+    out.push_str(&format!("    module_path: boot():/{}\n", meta.kernel_initramfs));
+    out.push_str(&format!("    cmdline: {}\n", cmdline));
+    out.push_str(&format!("\n/{} (recovery)\n", OS_NAME));
+    out.push_str("    protocol: linux\n");
+    out.push_str(&format!("    path: boot():/{}\n", meta.kernel_vmlinuz));
+    if let Some(ucode) = &meta.cpu_ucode {
+        out.push_str(&format!("    module_path: boot():/{}\n", ucode));
+    }
+    out.push_str(&format!("    module_path: boot():/{}\n", meta.kernel_initramfs));
+    out.push_str(&format!(
+        "    cmdline: root=UUID={} rootflags=subvol=@,{} rw systemd.unit=rescue.target\n",
+        meta.root_uuid, BTRFS_OPTS
+    ));
+    if let Some(win_partuuid) = &meta.windows_esp_partuuid {
+        out.push_str("\n/Windows\n");
+        out.push_str("    protocol: efi_chainload\n");
+        out.push_str(&format!(
+            "    image_path: uuid({}):/EFI/Microsoft/Boot/bootmgfw.efi\n",
+            win_partuuid
+        ));
+    }
+    out
+}
+
+pub fn generate_os_release() -> String {
+    format!(
+        "NAME=\"{}\"\nPRETTY_NAME=\"{}\"\nID={}\nID_LIKE=arch\nBUILD_ID=rolling\nANSI_COLOR=\"38;2;168;59;74\"\nHOME_URL=\"https://github.com/munumaJlu3m/KyokaiLinux\"\nSUPPORT_URL=\"https://github.com/munumaJlu3m/KyokaiLinux/issues\"\nBUG_REPORT_URL=\"https://github.com/munumaJlu3m/KyokaiLinux/issues\"\nLOGO=kyokai\n",
+        OS_NAME, OS_NAME, OS_ID
+    )
+}
+
+pub fn generate_lsb_release() -> String {
+    format!(
+        "DISTRIB_ID={}\nDISTRIB_RELEASE=rolling\nDISTRIB_DESCRIPTION=\"{}\"\n",
+        OS_ID, OS_NAME
+    )
+}
+
+pub fn generate_fastfetch_logo() -> &'static str {
+    "          ╷           ───┬───           ╷\n          │ ╲            │            ╱ │\n   ───────┼──┴───────────┼───────────┴──┼───────\n          │   ╲          │          ╱   │\n   ───────┼────┴───┬─────┼─────┬───┴────┼───────\n          │        │     │     │        │\n          │   ╭────┴─────┼─────┴────╮   │\n    ▄▄▄▄▄ │   │ ▄  ▄     │     ▄  ▄ │   │ ▄▄▄▄▄▄\n   █ ▄ ▄ █│ ▄▄█▄▄▄▄▄▄▄   │   ▄▄▄▄▄▄▄█▄▄ │█ ▄  ▄ █\n   █ ▀ ▄ █│█ ▄   ▄   █   │   █ ▄ ▄   ▄ █│█    ▀ █\n   █▄▄▄▄▄█│█    ▄    █   │   █   ▄     █│█▄▄▄▄▄▄█\n  ████████│█▄ ▄   ▄ ▄█   │   █▄ ▄   ▄ ▄█│████████\n  ▀▀▀▀▀▀▀▀┴▀▀▀▀▀▀▀▀▀▀▀───┴───▀▀▀▀▀▀▀▀▀▀▀┴▀▀▀▀▀▀▀▀\n                 Kyōkai [境界]\n"
+}
+
+pub fn generate_fastfetch_config() -> &'static str {
+    r#"{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  "logo": {
+    "type": "file",
+    "source": "/etc/kyokai/logo.txt",
+    "padding": {
+      "top": 1,
+      "left": 1,
+      "right": 3
+    },
+    "color": {
+      "1": "38;2;126;140;168",
+      "2": "38;2;168;59;74"
+    }
+  },
+  "display": {
+    "separator": " :: ",
+    "color": {
+      "keys": "38;2;111;163;136",
+      "title": "38;2;232;236;245"
+    }
+  },
+  "modules": [
+    {
+      "type": "custom",
+      "format": "Kyōkai [境界]"
+    },
+    {
+      "type": "separator",
+      "string": "─"
+    },
+    {
+      "type": "os",
+      "key": "OS"
+    },
+    {
+      "type": "kernel",
+      "key": "Kernel"
+    },
+    {
+      "type": "uptime",
+      "key": "Uptime"
+    },
+    {
+      "type": "packages",
+      "key": "Packages"
+    },
+    {
+      "type": "shell",
+      "key": "Shell"
+    },
+    {
+      "type": "wm",
+      "key": "WM/DE"
+    },
+    {
+      "type": "cpu",
+      "key": "CPU"
+    },
+    {
+      "type": "gpu",
+      "key": "GPU"
+    },
+    {
+      "type": "memory",
+      "key": "Memory"
+    },
+    {
+      "type": "disk",
+      "key": "Disk",
+      "folders": "/"
+    },
+    {
+      "type": "colors",
+      "symbol": "square"
+    }
+  ]
+}
+"#
+}
+
+pub fn generate_zram_config() -> &'static str {
+    "[zram0]\nzram-size = min(ram, 8192)\ncompression-algorithm = zstd\nswap-priority = 100\nfs-type = swap\n"
+}
+
+pub fn generate_journald_config() -> &'static str {
+    "[Journal]\nSystemMaxUse=128M\nRuntimeMaxUse=64M\nMaxRetentionSec=2week\nCompress=yes\n"
+}
+
+pub fn generate_sysctl_config() -> &'static str {
+    "vm.swappiness = 180\nvm.watermark_boost_factor = 0\nvm.watermark_scale_factor = 125\nvm.page-cluster = 0\nvm.vfs_cache_pressure = 75\nkernel.nmi_watchdog = 0\n"
+}
+
+pub fn generate_pacman_conf() -> &'static str {
+    "[options]\nHoldPkg = pacman glibc\nArchitecture = auto\nColor\nParallelDownloads = 8\nCheckSpace\nILoveCandy\nSigLevel = Required DatabaseOptional\nLocalFileSigLevel = Optional\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n"
+}
+
+pub fn generate_snapper_config() -> &'static str {
+    "SUBVOLUME=\"/\"\nFSTYPE=\"btrfs\"\nQGROUP=\"\"\nSPACE_LIMIT=\"0.3\"\nFREE_LIMIT=\"0.2\"\nALLOW_USERS=\"\"\nALLOW_GROUPS=\"wheel\"\nSYNC_ACL=\"no\"\nBACKGROUND_COMPARISON=\"yes\"\nNUMBER_CLEANUP=\"yes\"\nNUMBER_MIN_AGE=\"1800\"\nNUMBER_LIMIT=\"5\"\nNUMBER_LIMIT_IMPORTANT=\"5\"\nTIMELINE_CREATE=\"no\"\nTIMELINE_CLEANUP=\"yes\"\nTIMELINE_MIN_AGE=\"1800\"\nTIMELINE_LIMIT_HOURLY=\"0\"\nTIMELINE_LIMIT_DAILY=\"3\"\nTIMELINE_LIMIT_WEEKLY=\"1\"\nTIMELINE_LIMIT_MONTHLY=\"0\"\nTIMELINE_LIMIT_YEARLY=\"0\"\nEMPTY_PRE_POST_CLEANUP=\"yes\"\nEMPTY_PRE_POST_MIN_AGE=\"1800\"\n"
+}
+
+pub fn generate_limine_hook() -> &'static str {
+    "[Trigger]\nOperation = Install\nOperation = Upgrade\nOperation = Remove\nType = Package\nTarget = linux\nTarget = linux-zen\nTarget = linux-lts\nTarget = intel-ucode\nTarget = amd-ucode\nTarget = limine\n\n[Action]\nDescription = Syncing Kyōkai [境界] Limine boot configuration...\nWhen = PostTransaction\nExec = /usr/local/bin/kyokai-ctl limine-sync\n"
+}
+
+pub fn generate_paccache_hook() -> &'static str {
+    "[Trigger]\nOperation = Upgrade\nOperation = Install\nOperation = Remove\nType = Package\nTarget = *\n\n[Action]\nDescription = Pruning pacman cache for Kyōkai [境界]...\nWhen = PostTransaction\nExec = /usr/bin/paccache -rk2\n"
+}
+
+pub fn generate_issue() -> &'static str {
+    "\x1b[38;2;74;82;106m───────┼──┴───────────┼───────────┴──┼───────\x1b[0m\n\x1b[38;2;232;236;245mKyōkai [境界]\x1b[0m  ::  \\n  ::  \\l\n\x1b[38;2;104;112;134mnode ready :: btrfs zstd:3 :: limine\x1b[0m\n\n"
+}
+
+pub fn generate_greetd_config(session_cmd: &str) -> String {
+    format!(
+        "[terminal]\nvt = 1\n\n[default_session]\ncommand = \"tuigreet --time --remember --cmd {}\"\nuser = \"greeter\"\n",
+        session_cmd
+    )
+}
+
+fn check_cancel(cancel: &AtomicBool) -> Result<(), String> {
+    if cancel.load(Ordering::SeqCst) {
+        Err("Installation cancelled by user".to_string())
+    } else {
+        Ok(())
+    }
+}
+
+fn run_cmd(program: &str, args: &[&str], log: &mut dyn FnMut(String)) -> Result<(), String> {
+    log(format!("$ {} {}", program, args.join(" ")));
+    let out = Command::new(program)
+        .args(args)
+        .output()
+        .map_err(|e| format!("Failed to start {}: {}", program, e))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        return Err(format!(
+            "{} failed ({}): {}{}",
+            program,
+            out.status,
+            stderr.trim(),
+            if stderr.trim().is_empty() {
+                stdout.trim()
+            } else {
+                ""
+            }
+        ));
+    }
+    Ok(())
+}
+
+fn chroot_cmd(script: &str, log: &mut dyn FnMut(String)) -> Result<(), String> {
+    let out = Command::new("arch-chroot")
+        .args([MOUNT_ROOT, "sh", "-c", script])
+        .output()
+        .map_err(|e| format!("Failed to execute arch-chroot: {}", e))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        return Err(format!(
+            "chroot step failed ({}): {}{}",
+            out.status,
+            stderr.trim(),
+            if stderr.trim().is_empty() {
+                stdout.trim()
+            } else {
+                ""
+            }
+        ));
+    }
+    let out_text = String::from_utf8_lossy(&out.stdout);
+    for line in out_text.lines().take(6) {
+        if !line.trim().is_empty() {
+            log(line.trim().to_string());
+        }
+    }
+    Ok(())
+}
+
+fn write_target(rel: &str, content: &str) -> Result<(), String> {
+    let full = Path::new(MOUNT_ROOT).join(rel.trim_start_matches('/'));
+    if let Some(parent) = full.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create {}: {}", parent.display(), e))?;
+    }
+    fs::write(&full, content).map_err(|e| format!("Failed to write {}: {}", full.display(), e))
+}
+
+fn session_command_for_desktop(id: &str) -> Option<&'static str> {
+    match id {
+        "hyprland" => Some("Hyprland"),
+        "niri" => Some("niri-session"),
+        "sway" => Some("sway"),
+        "river" => Some("river"),
+        "labwc" => Some("labwc"),
+        "wayfire" => Some("wayfire"),
+        "cage" => Some("cage foot"),
+        "weston" => Some("weston"),
+        _ => None,
+    }
+}
+
+fn ucode_filename(vendor: &str) -> Option<String> {
+    match vendor {
+        "intel" => Some("intel-ucode.img".to_string()),
+        "amd" => Some("amd-ucode.img".to_string()),
+        _ => None,
+    }
+}
+
+fn nvidia_cmdline(choice: GpuChoice) -> &'static str {
+    match choice {
+        GpuChoice::NvidiaOpen | GpuChoice::HybridIntelNvidia | GpuChoice::HybridAmdNvidia => {
+            "nvidia_drm.modeset=1"
+        }
+        _ => "",
+    }
+}
+
+pub fn run_install(
+    config: &InstallConfig,
+    probe: &SystemProbe,
+    dry_run: bool,
+    cancel: Arc<AtomicBool>,
+    rollback: &mut RollbackStack,
+    progress: &mut dyn FnMut(f64, String),
+    log: &mut dyn FnMut(String),
+) -> Result<(), String> {
+    let target = config
+        .target
+        .as_ref()
+        .ok_or_else(|| "No target selected".to_string())?;
+    let disk_pt_type = probe
+        .disks
+        .iter()
+        .find(|d| d.path == target.disk_path())
+        .map(|d| d.pt_type.as_str())
+        .unwrap_or("gpt");
+    let desktop = find_desktop(&config.desktop_id);
+    let has_gui = desktop.id != "minimal-tty";
+    let mut pkgs: Vec<&str> = base_packages(
+        config.kernel,
+        &probe.cpu_vendor,
+        config.enable_snapper,
+        has_gui,
+    );
+    for p in gpu_packages(config.gpu, config.kernel) {
+        if !pkgs.contains(&p) {
+            pkgs.push(p);
+        }
+    }
+    for p in desktop.packages {
+        if !pkgs.contains(p) {
+            pkgs.push(p);
+        }
+    }
+    progress(0.05, "Preparing disk layout & safety backup".to_string());
+    check_cancel(&cancel)?;
+    let storage = prepare_storage(config, disk_pt_type, rollback, dry_run, log)?;
+    check_cancel(&cancel)?;
+    log(format!(
+        "Prepared root={} boot={} (partuuid={})",
+        storage.root_partition, storage.boot_partition, storage.boot_partuuid
+    ));
+    progress(0.20, format!("Installing {} packages", pkgs.len()));
+    if dry_run {
+        log(format!("[dry-run] pacstrap -K {} {}", MOUNT_ROOT, pkgs.join(" ")));
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    } else {
+        let mut args = vec!["-K", MOUNT_ROOT];
+        args.extend(pkgs.iter().copied());
+        run_cmd("pacstrap", &args, log)?;
+    }
+    check_cancel(&cancel)?;
+    progress(0.55, "Writing fstab, locale (en_US.UTF-8), and branding".to_string());
+    let fstab = generate_fstab(&storage, config.enable_snapper);
+    let meta = BootMeta {
+        kernel_vmlinuz: config.kernel.vmlinuz().to_string(),
+        kernel_initramfs: config.kernel.initramfs().to_string(),
+        root_uuid: storage.root_uuid.clone(),
+        cpu_ucode: ucode_filename(&probe.cpu_vendor),
+        extra_cmdline: nvidia_cmdline(config.gpu).to_string(),
+        windows_esp_partuuid: storage.windows_esp_partuuid.clone(),
+        timeout_secs: config.limine_timeout,
+        enable_snapper: config.enable_snapper,
+    };
+    let limine_conf = generate_limine_conf(&meta);
+    if dry_run {
+        log("[dry-run] writing /etc/fstab (btrfs compress=zstd:3)".to_string());
+        log("[dry-run] writing /etc/os-release (Kyōkai [境界])".to_string());
+        log("[dry-run] writing /etc/fastfetch/config.jsonc & /etc/kyokai/logo.txt".to_string());
+        log("[dry-run] writing /etc/systemd/zram-generator.conf & journald cap".to_string());
+        log("[dry-run] writing /boot/limine.conf".to_string());
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    } else {
+        write_target("/etc/fstab", &fstab)?;
+        write_target("/etc/hostname", &format!("{}\n", config.hostname.trim()))?;
+        write_target(
+            "/etc/hosts",
+            &format!(
+                "127.0.0.1 localhost\n::1 localhost\n127.0.1.1 {}.localdomain {}\n",
+                config.hostname.trim(),
+                config.hostname.trim()
+            ),
+        )?;
+        write_target("/etc/locale.gen", "en_US.UTF-8 UTF-8\n")?;
+        write_target("/etc/locale.conf", "LANG=en_US.UTF-8\n")?;
+        write_target("/etc/vconsole.conf", "KEYMAP=us\n")?;
+        write_target("/etc/os-release", &generate_os_release())?;
+        write_target("/etc/lsb-release", &generate_lsb_release())?;
+        write_target("/etc/issue", generate_issue())?;
+        write_target("/etc/motd", "Kyōkai [境界] // run kyokai-ctl status for system health\n")?;
+        write_target("/etc/pacman.conf", generate_pacman_conf())?;
+        write_target("/etc/kyokai/logo.txt", generate_fastfetch_logo())?;
+        write_target("/etc/fastfetch/config.jsonc", generate_fastfetch_config())?;
+        write_target(
+            "/etc/skel/.config/fastfetch/config.jsonc",
+            generate_fastfetch_config(),
+        )?;
+        write_target(
+            "/etc/skel/.bashrc",
+            "export PATH=\"$HOME/.local/bin:$PATH\"\nalias clean='sudo kyokai-ctl clean'\nalias snap='sudo kyokai-ctl snapshot-list'\n",
+        )?;
+        write_target("/etc/systemd/zram-generator.conf", generate_zram_config())?;
+        write_target(
+            "/etc/systemd/journald.conf.d/00-kyokai.conf",
+            generate_journald_config(),
+        )?;
+        write_target("/etc/sysctl.d/99-kyokai.conf", generate_sysctl_config())?;
+        write_target(
+            "/etc/pacman.d/hooks/90-kyokai-limine.hook",
+            generate_limine_hook(),
+        )?;
+        write_target(
+            "/etc/pacman.d/hooks/95-kyokai-paccache.hook",
+            generate_paccache_hook(),
+        )?;
+        write_target(
+            "/etc/systemd/system/kyokai-btrfs-scrub.service",
+            "[Unit]\nDescription=Kyōkai [境界] Monthly Btrfs Scrub\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/btrfs scrub start -B /\n",
+        )?;
+        write_target(
+            "/etc/systemd/system/kyokai-btrfs-scrub.timer",
+            "[Unit]\nDescription=Monthly Btrfs Scrub Timer\n\n[Timer]\nOnCalendar=monthly\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
+        )?;
+        write_target(
+            "/etc/systemd/system/kyokai-btrfs-balance.service",
+            "[Unit]\nDescription=Kyōkai [境界] Filtered Btrfs Balance\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/btrfs balance start -dusage=50 -musage=50 /\n",
+        )?;
+        write_target(
+            "/etc/systemd/system/kyokai-btrfs-balance.timer",
+            "[Unit]\nDescription=Monthly Btrfs Balance Timer\n\n[Timer]\nOnCalendar=monthly\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
+        )?;
+        write_target(
+            "/etc/systemd/system/kyokai-cleanup.service",
+            "[Unit]\nDescription=Kyōkai [境界] Weekly Cache and Log Cleanup\n\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/kyokai-ctl clean --auto\n",
+        )?;
+        write_target(
+            "/etc/systemd/system/kyokai-cleanup.timer",
+            "[Unit]\nDescription=Weekly Cleanup Timer\n\n[Timer]\nOnCalendar=weekly\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
+        )?;
+        write_target(
+            "/etc/kyokai/boot.json",
+            &serde_json::to_string_pretty(&meta)
+                .map_err(|e| format!("Failed to serialize boot meta: {}", e))?,
+        )?;
+        write_target("/boot/limine.conf", &limine_conf)?;
+        if config.enable_snapper {
+            write_target("/etc/snapper/configs/root", generate_snapper_config())?;
+            write_target("/etc/conf.d/snapper", "SNAPPER_CONFIGS=\"root\"\n")?;
+        }
+        if let Some(cmd) = session_command_for_desktop(desktop.id) {
+            write_target("/etc/greetd/config.toml", &generate_greetd_config(cmd))?;
+        }
+        if let Ok(self_ctl) = Path::new("/usr/local/bin/kyokai-ctl").canonicalize() {
+            let dst = Path::new(MOUNT_ROOT).join("usr/local/bin/kyokai-ctl");
+            if let Some(p) = dst.parent() {
+                let _ = fs::create_dir_all(p);
+            }
+            let _ = fs::copy(self_ctl, dst);
+        }
+        if matches!(
+            config.gpu,
+            GpuChoice::NvidiaOpen | GpuChoice::HybridIntelNvidia | GpuChoice::HybridAmdNvidia
+        ) {
+            write_target(
+                "/etc/modprobe.d/kyokai-nvidia.conf",
+                "blacklist nouveau\noptions nvidia_drm modeset=1 fbdev=1\n",
+            )?;
+        }
+    }
+    check_cancel(&cancel)?;
+    progress(0.72, "Configuring timezone, user, audio, and timers".to_string());
+    if dry_run {
+        log(format!(
+            "[dry-run] timezone={}, user={}, enable NetworkManager, fstrim, paccache, btrfs timers",
+            config.timezone, config.username
+        ));
+        if let Some(dm) = desktop.display_manager {
+            log(format!("[dry-run] enable display manager {}", dm));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    } else {
+        let root_pw = if config.root_same_as_user {
+            &config.password
+        } else {
+            &config.root_password
+        };
+        let mut chroot_script = format!(
+            "ln -sf /usr/share/zoneinfo/{tz} /etc/localtime\n\
+hwclock --systohc\n\
+locale-gen\n\
+mkinitcpio -P\n\
+useradd -m -G wheel,audio,video,input,storage,network -s /bin/bash {user}\n\
+echo '{user}:{pw}' | chpasswd\n\
+echo 'root:{rpw}' | chpasswd\n\
+echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/10-wheel\n\
+chmod 440 /etc/sudoers.d/10-wheel\n\
+chmod 755 /usr/local/bin/kyokai-ctl 2>/dev/null || true\n\
+systemctl enable NetworkManager.service\n\
+systemctl enable fstrim.timer\n\
+systemctl enable paccache.timer\n\
+systemctl enable kyokai-btrfs-scrub.timer\n\
+systemctl enable kyokai-btrfs-balance.timer\n\
+systemctl enable kyokai-cleanup.timer\n\
+systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.service\n",
+            tz = config.timezone,
+            user = config.username.trim(),
+            pw = escape_single_quotes(&config.password),
+            rpw = escape_single_quotes(root_pw),
+        );
+        if config.enable_snapper {
+            chroot_script.push_str(
+                "systemctl enable snapper-cleanup.timer\n",
+            );
+        }
+        if let Some(dm) = desktop.display_manager {
+            chroot_script.push_str(&format!("systemctl enable {}.service\n", dm));
+        }
+        if config.gpu == GpuChoice::QemuVirtio {
+            chroot_script.push_str("systemctl enable qemu-guest-agent.service\n");
+        } else if config.gpu == GpuChoice::VmwareSvga {
+            chroot_script.push_str("systemctl enable vmtoolsd.service\n");
+        } else if config.gpu == GpuChoice::VirtualBox {
+            chroot_script.push_str("systemctl enable vboxservice.service\n");
+        }
+        chroot_cmd(&chroot_script, log)?;
+    }
+    check_cancel(&cancel)?;
+    progress(0.88, format!("Installing Limine bootloader ({})", config.firmware.label()));
+    if dry_run {
+        log(format!(
+            "[dry-run] install Limine onto {} (ESP {})",
+            storage.disk_path, storage.boot_partition
+        ));
+        if storage.windows_esp_partuuid.is_some() {
+            log("[dry-run] Windows chainload entry added to /boot/limine.conf".to_string());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    } else {
+        install_limine(config, &storage, log)?;
+    }
+    check_cancel(&cancel)?;
+    progress(0.96, "Finalizing and unmounting cleanly".to_string());
+    if !dry_run {
+        let _ = Command::new("sync").status();
+        let mut unmount_only = rollback.actions().to_vec();
+        unmount_only.reverse();
+        for act in unmount_only {
+            if let crate::model::RollbackAction::Unmount { mountpoint } = act {
+                let _ = Command::new("umount")
+                    .args(["-R", &mountpoint.to_string_lossy()])
+                    .status();
+            }
+        }
+    }
+    rollback.clear_committed();
+    progress(1.0, "Installation complete — welcome to Kyōkai [境界]".to_string());
+    Ok(())
+}
+
+fn escape_single_quotes(input: &str) -> String {
+    input.replace('\'', "'\"'\"'")
+}
+
+fn install_limine(
+    config: &InstallConfig,
+    storage: &PreparedStorage,
+    log: &mut dyn FnMut(String),
+) -> Result<(), String> {
+    let limine_efi_src = Path::new(MOUNT_ROOT).join("usr/share/limine/BOOTX64.EFI");
+    let limine_sys_src = Path::new(MOUNT_ROOT).join("usr/share/limine/limine-bios.sys");
+    if config.firmware == FirmwareMode::Uefi {
+        let efi_dir = if storage.shared_esp {
+            Path::new(MOUNT_ROOT).join("boot/EFI/kyokai")
+        } else {
+            Path::new(MOUNT_ROOT).join("boot/EFI/BOOT")
+        };
+        fs::create_dir_all(&efi_dir)
+            .map_err(|e| format!("Failed to create EFI dir: {}", e))?;
+        let efi_dst = efi_dir.join("BOOTX64.EFI");
+        fs::copy(&limine_efi_src, &efi_dst)
+            .map_err(|e| format!("Failed to copy Limine BOOTX64.EFI: {}", e))?;
+        let loader_path = if storage.shared_esp {
+            "\\EFI\\kyokai\\BOOTX64.EFI"
+        } else {
+            "\\EFI\\BOOT\\BOOTX64.EFI"
+        };
+        let part_num = crate::probe::parse_partition_number(&storage.boot_partition).unwrap_or(1);
+        let part_str = part_num.to_string();
+        log(format!(
+            "Registering UEFI boot entry for {} on {} partition {}",
+            OS_NAME, storage.disk_path, part_str
+        ));
+        let _ = Command::new("efibootmgr")
+            .args([
+                "--create",
+                "--disk",
+                &storage.disk_path,
+                "--part",
+                &part_str,
+                "--label",
+                "Kyokai",
+                "--loader",
+                loader_path,
+                "--unicode",
+            ])
+            .status();
+    } else {
+        let boot_limine = Path::new(MOUNT_ROOT).join("boot/limine");
+        fs::create_dir_all(&boot_limine)
+            .map_err(|e| format!("Failed to create /boot/limine: {}", e))?;
+        fs::copy(&limine_sys_src, boot_limine.join("limine-bios.sys"))
+            .map_err(|e| format!("Failed to copy limine-bios.sys: {}", e))?;
+        run_cmd("limine", &["bios-install", &storage.disk_path], log)?;
+    }
+    Ok(())
+}

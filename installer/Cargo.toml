@@ -1,0 +1,28 @@
+[package]
+name = "kyokai-installer"
+version = "0.1.0"
+edition = "2024"
+default-run = "kyokai-installer"
+license = "GPL-3.0-or-later"
+description = "Console installer and system utilities for Kyōkai [境界]"
+
+[[bin]]
+name = "kyokai-installer"
+path = "src/main.rs"
+
+[[bin]]
+name = "kyokai-ctl"
+path = "src/bin/kyokai_ctl.rs"
+
+[dependencies]
+crossterm = "0.29"
+ratatui = "0.30.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "unwind"
