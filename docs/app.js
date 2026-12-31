@@ -1,7 +1,7 @@
 const HANDBOOK = {
   en: {
     navLabel: "Contents",
-    pill: "KyokaiLinux 1.1 · Btrfs zstd:3 · Limine",
+    pill: "KyokaiLinux 1.1.1 · Btrfs zstd:3 · Limine",
     lead: "A clean Arch Linux fork tuned for low RAM, gaming responsiveness, and years of clutter-free operation. Monochrome step-by-step installer, safe Windows dual-boot, and direct GitHub updates.",
     ctaGithub: "GitHub",
     ctaTelegram: "Telegram",
@@ -22,7 +22,7 @@ const HANDBOOK = {
         title: "Step-by-step installer",
         bullets: [
           "One question per screen inside a centered black-and-white dialog — no ASCII art or bottom hint clutter.",
-          "Kernels: linux, linux-zen, linux-lts, or linux-cachyos (auto-configures [cachyos], signing key F3B607488DB35A47, and prebuilt linux-cachyos-nvidia-open).",
+          "Kernels: linux, linux-zen, linux-lts, or linux-cachyos (with optional backup linux-lts safety net).",
           "Multi-select environments: pick one or several of 34 DEs/WMs (Space toggles, Enter continues). Only one display manager is enabled to avoid conflicts.",
           "Two-step timezone picker: choose continent/region first, then city (or UTC directly).",
           "Network stack choice: NetworkManager (default) or systemd-networkd + iwd (saves ~35-50 MiB RAM on desktops).",
@@ -46,11 +46,11 @@ const HANDBOOK = {
         id: "optimization",
         title: "Low RAM, responsiveness & longevity",
         bullets: [
-          "Btrfs zstd:3 subvolumes (@, @home, @log, @pkg, optional @snapshots) with noatime,space_cache=v2 and up to 2 Snapper entries booted via btrfs-ro-overlay in monochrome Limine.",
-          "Memory & anti-freeze: adaptive zram (zstd, 100% RAM on <=4 GiB, capped at 8 GiB above), adaptive /tmp tmpfs (256 MiB-4 GiB), coredumpd off, NAutoVTs=3, single OOM guard (earlyoom protecting compositors/games/pipewire/dbus), ananicy-cpp with cachyos-ananicy-rules on CachyOS kernel.",
-          "Kernel & network sysctl: dirty_bytes=256M (64M on <4 GiB), min_free_kbytes=64M (16M on <4 GiB), compaction_proactiveness=0, split_lock_mitigate=0, TCP BBR + fq, tcp_fastopen=3, inotify 524288.",
-          "I/O & desktop hygiene: disk-only udev scheduler rules (ENV{DEVTYPE}==disk: none/mq-deadline/bfq), GNOME tracker/localsearch masked globally, KDE baloo disabled, DefaultTimeoutStopSec=15s.",
-          "Automatic upkeep: journald 128M (24M runtime on <4 GiB), /var/tmp 7d cleanup, /boot free-space pre-transaction hook (< 60 MiB aborts), paccache -rk2 on Install/Upgrade, staggered idle-priority monthly scrub & smart balance (only if unallocated < 20%), weekly cleanup of >30d thumbnails & Trash."
+          "Btrfs zstd:3 subvolumes (@, @home, @log, @pkg, optional @snapshots) with noatime,space_cache=v2, kernel-matched Snapper entries via btrfs-ro-overlay, and an in-RAM Limine rescue shell (break=premount).",
+          "Fast boot & privacy: Limine timeout 2s, nowatchdog, NetworkManager/networkd wait-online disabled, fsck skipped on Btrfs, MAC randomization enabled by default for Wi-Fi and Ethernet (set preserve if you need static router DHCP reservations).",
+          "Security & low RAM: zero-overhead nftables firewall (input drop, lo/established/icmp/DHCP allowed), systemd-timesyncd NTP enabled, adaptive low-RAM drop-ins (*-lowram.conf, preserved across kyokai-update), coredumpd off, NAutoVTs=2, anchored earlyoom protecting compositors/games/pipewire/dbus while preferring steamwebhelper & browsers.",
+          "Kernel & network sysctl: dirty_bytes=256M (64M <4 GiB), min_free_kbytes=64M (16M <4 GiB), vfs_cache_pressure=65 (100 <4 GiB), compaction_proactiveness=0, split_lock_mitigate=0, TCP BBR + fq, tcp_fastopen=3.",
+          "Automatic upkeep: journald 128M (24M runtime <4 GiB), /var/tmp 7d cleanup, /boot free-space hook (< 60 MiB aborts), paccache -rk2 on Install/Upgrade, idle-priority scrub & smart balance (<20% unallocated), weekly Trash/thumbnails cleanup + auto-exported package list in /var/lib/kyokai/packages-latest.txt."
         ]
       },
       {
@@ -60,19 +60,19 @@ const HANDBOOK = {
           "Run sudo kyokai-update to pull fresh scripts, hooks, sysctl, udev rules, timers, and fastfetch configs straight from GitHub — no VPS required."
         ],
         commands: [
-          ["sudo kyokai-update", "Sync custom configs, hooks, rules, and timers from GitHub (non-pacman installs)"],
-          ["kyokai-ctl doctor", "Full health report: kernels, /boot, OOM conflict, Btrfs unallocated, logs"],
-          ["kyokai-ctl status", "Btrfs flags, /boot free, zram, orphans, .pacnew paths, failed units, services"],
-          ["sudo kyokai-ctl clean", "Prune pacman cache, logs, and >30d thumbnails/Trash"],
-          ["sudo kyokai-ctl clean --deep", "Preview and confirm removing dev caches & orphans"],
-          ["sudo kyokai-ctl rollback <num>", "Promote Snapper snapshot #num to writable @"],
-          ["sudo kyokai-ctl balance-smart", "Run light Btrfs balance only when unallocated < 20%"],
-          ["kyokai-ctl export [file]", "Save native (-Qqen) and foreign (-Qqem) package lists"],
-          ["sudo kyokai-ctl restore <file>", "Reinstall packages from an exported list"],
-          ["sudo kyokai-ctl rank-mirrors", "Atomically pick top 5 mirrors by real download speed"],
-          ["sudo kyokai-ctl limine-sync", "Scan all /boot/vmlinuz-* kernels + 1-2 snapshots"],
-          ["sudo kyokai-ctl repo-enable", "Enable signed [kyokai] repo once Pages DB is live"],
-          ["kyokai-ctl welcome", "Show community links again"]
+          ["kyokai-doctor", "3-5yr health: btrfs errors, scrub age, SMART, keyring age, UEFI, caches"],
+          ["kyokai-status", "Btrfs flags, /boot, zram, orphans, critical .pacnew, failed units, services"],
+          ["sudo kyokai-clean [--deep]", "Prune cache, logs, >30d thumbnails/Trash, unused flatpaks & orphans"],
+          ["kyokai-export [file]", "Save native (-Qqen) and foreign (-Qqem) package lists"],
+          ["sudo kyokai-restore <file>", "Reinstall packages from an exported list"],
+          ["sudo kyokai-rollback <num>", "Promote Snapper snapshot to @ (works inside RAM overlay, keeps 2 @.broken)"],
+          ["sudo kyokai-boot-repair", "Recreate UEFI Kyokai entry and rebuild limine.conf"],
+          ["kyokai-news", "Check Arch Linux RSS news for manual intervention"],
+          ["sudo kyokai-mirrors", "Atomically rank top 5 mirrors by download speed"],
+          ["sudo kyokai-limine", "Scan all kernels + matched snapshots + RAM rescue shell"],
+          ["sudo kyokai-balance", "Smart Btrfs balance only when unallocated < 20%"],
+          ["sudo kyokai-nodatacow <dir>", "Disable CoW (+C) for VM images, DBs, or torrents"],
+          ["sudo kyokai-update", "Update configs with backup (preserves *-lowram.conf drop-ins)"]
         ]
       },
       {
@@ -89,7 +89,7 @@ const HANDBOOK = {
   },
   ru: {
     navLabel: "Содержание",
-    pill: "KyokaiLinux 1.1 · Btrfs zstd:3 · Limine",
+    pill: "KyokaiLinux 1.1.1 · Btrfs zstd:3 · Limine",
     lead: "Минималистичный форк Arch Linux под малый расход RAM, плавные игры и долгие годы работы без засорения. Пошаговый чёрно-белый установщик, безопасный дуалбут с Windows и обновления прямо с GitHub.",
     ctaGithub: "GitHub",
     ctaTelegram: "Telegram",
@@ -110,7 +110,7 @@ const HANDBOOK = {
         title: "Пошаговый установщик",
         bullets: [
           "Один вопрос на экран по центру в строгом чёрно-белом стиле, без артов и лишних подсказок снизу.",
-          "Ядра: linux, linux-zen, linux-lts или linux-cachyos (сам подключает [cachyos], ключ F3B607488DB35A47 и готовый linux-cachyos-nvidia-open).",
+          "Ядра: linux, linux-zen, linux-lts или linux-cachyos (с опцией добавить запасное linux-lts).",
           "Выбор нескольких окружений и WM сразу из 34 вариантов (Пробел отмечает, Enter идёт дальше). Включается только один display manager.",
           "Часовой пояс в 2 шага: сначала континент/регион, затем город (либо сразу UTC).",
           "Выбор сети: NetworkManager (по умолчанию) или systemd-networkd + iwd (экономит ~35-50 МБ RAM на десктопе).",
@@ -134,11 +134,11 @@ const HANDBOOK = {
         id: "optimization",
         title: "Мало RAM, плавность и чистота годами",
         bullets: [
-          "Btrfs zstd:3 (@, @home, @log, @pkg, опционально @snapshots) с noatime,space_cache=v2 и загрузкой снэпшотов через btrfs-ro-overlay (tmpfs-слой поверх RO-снэпшота).",
-          "Память и анти-фриз: адаптивный zram (zstd, 100% RAM при <=4 ГБ, до 8 ГБ выше), /tmp 256 МБ–4 ГБ, отключён coredumpd, NAutoVTs=3, один OOM-защитник (earlyoom без конфликта с systemd-oomd), ananicy-cpp + cachyos-ananicy-rules на CachyOS.",
-          "Sysctl: dirty_bytes=256M (64M при <4 ГБ), min_free_kbytes=64M (16M при <4 ГБ), compaction_proactiveness=0, split_lock_mitigate=0, TCP BBR + fq, tcp_fastopen=3, inotify 524288.",
-          "Диск и десктоп: udev I/O только для дисков (ENV{DEVTYPE}==disk: none/mq-deadline/bfq), глобально замаскированы GNOME tracker/localsearch, отключён baloo, DefaultTimeoutStopSec=15s.",
-          "Автоуборка: journald 128M (24M runtime при <4 ГБ), /var/tmp 7d, хук свободного места /boot (< 60 МБ блокирует апдейт ядра), paccache -rk2 на Install/Upgrade, разнесённые idle-таймеры scrub и умного balance (только если unallocated < 20%), еженедельная чистка миниатюр и Trash (>30 дн.)."
+          "Btrfs zstd:3 (@, @home, @log, @pkg, опционально @snapshots), снэпшоты с подбором совпадающего ядра через btrfs-ro-overlay и RAM rescue shell прямо в Limine (break=premount).",
+          "Быстрый старт и приватность: Limine timeout 2s, nowatchdog, отключены wait-online у NetworkManager/networkd, без fsck на Btrfs, рандомизация MAC для Wi-Fi и Ethernet (можно переключить на preserve в конфиге).",
+          "Защита и минимум RAM: ядерный файрвол nftables (0 МБ RAM, input drop, разрешены lo/established/icmp/DHCP), NTP systemd-timesyncd, отдельные drop-in *-lowram.conf (не затираются при kyokai-update), coredumpd выключен, NAutoVTs=2, заякоренный earlyoom (берегёт игры/WM/pipewire, предпочитает steamwebhelper и браузеры).",
+          "Sysctl: dirty_bytes=256M (64M <4 ГБ), min_free_kbytes=64M (16M <4 ГБ), vfs_cache_pressure=65 (100 <4 ГБ), compaction_proactiveness=0, split_lock_mitigate=0, TCP BBR + fq, tcp_fastopen=3.",
+          "Автоуборка: journald 128M (24M runtime <4 ГБ), /var/tmp 7d, хук /boot (< 60 МБ блокирует апдейт ядра), paccache -rk2 на Install/Upgrade, разнесённые idle-таймеры scrub и balance (<20% unallocated), еженедельная чистка Trash/миниатюр и автобэкап списка пакетов в /var/lib/kyokai/packages-latest.txt."
         ]
       },
       {
@@ -148,19 +148,19 @@ const HANDBOOK = {
           "Команда sudo kyokai-update подтягивает свежие скрипты, хуки, sysctl, udev-правила, таймеры и fastfetch прямо с GitHub (VPS не нужен)."
         ],
         commands: [
-          ["sudo kyokai-update", "Обновить конфиги/хуки/таймеры с GitHub (если kyokai-core не стоит через pacman)"],
-          ["kyokai-ctl doctor", "Полная проверка здоровья: ядра, /boot, OOM, Btrfs unallocated, логи"],
-          ["kyokai-ctl status", "Btrfs, /boot, zram, сироты, пути .pacnew, failed-юниты, службы"],
-          ["sudo kyokai-ctl clean", "Почистить кэш pacman, логи, миниатюры и Trash (>30 дн.)"],
-          ["sudo kyokai-ctl clean --deep", "Превью и подтверждение чистки dev-кэшей и сирот"],
-          ["sudo kyokai-ctl rollback <num>", "Сделать снэпшот Snapper #num рабочим @"],
-          ["sudo kyokai-ctl balance-smart", "Лёгкий Btrfs balance только если unallocated < 20%"],
-          ["kyokai-ctl export [файл]", "Сохранить списки native (-Qqen) и foreign (-Qqem) пакетов"],
-          ["sudo kyokai-ctl restore <файл>", "Вернуть пакеты из сохранённого списка"],
-          ["sudo kyokai-ctl rank-mirrors", "Атомарно выбрать топ-5 зеркал по реальной скорости"],
-          ["sudo kyokai-ctl limine-sync", "Найти все /boot/vmlinuz-* + 1-2 снэпшота"],
-          ["sudo kyokai-ctl repo-enable", "Подключить подписанный [kyokai], когда база появится на Pages"],
-          ["kyokai-ctl welcome", "Показать ссылки и приветствие заново"]
+          ["kyokai-doctor", "Проверка на 3-5 лет: ошибки btrfs, scrub, SMART, keyring, UEFI, кэши"],
+          ["kyokai-status", "Btrfs, /boot, zram, сироты, критичные .pacnew, failed-юниты, службы"],
+          ["sudo kyokai-clean [--deep]", "Чистка кэша, логов, Trash/миниатюр >30 дн., неиспользуемых flatpak и сирот"],
+          ["kyokai-export [файл]", "Сохранить списки native (-Qqen) и foreign (-Qqem) пакетов"],
+          ["sudo kyokai-restore <файл>", "Восстановить пакеты из сохранённого списка"],
+          ["sudo kyokai-rollback <num>", "Сделать снэпшот рабочим @ (работает из оверлея, хранит 2 @.broken)"],
+          ["sudo kyokai-boot-repair", "Восстановить запись UEFI Kyokai и limine.conf"],
+          ["kyokai-news", "Проверить новости Arch на manual intervention"],
+          ["sudo kyokai-mirrors", "Атомарно выбрать топ-5 зеркал по реальной скорости"],
+          ["sudo kyokai-limine", "Сканировать все ядра + снэпшоты + RAM rescue shell"],
+          ["sudo kyokai-balance", "Умный Btrfs balance только при unallocated < 20%"],
+          ["sudo kyokai-nodatacow <dir>", "Отключить CoW (+C) для VM-образов, БД и торрентов"],
+          ["sudo kyokai-update", "Обновить конфиги с бэкапом (не трогает *-lowram.conf)"]
         ]
       },
       {
@@ -177,7 +177,7 @@ const HANDBOOK = {
   },
   ja: {
     navLabel: "目次",
-    pill: "KyokaiLinux 1.1 · Btrfs zstd:3 · Limine",
+    pill: "KyokaiLinux 1.1.1 · Btrfs zstd:3 · Limine",
     lead: "省メモリ・ゲーム応答性・長期運用を重視した軽量 Arch Linux フォーク。モノクロのステップ式インストーラー、安全なデュアルブート、GitHub 経由の更新機能。",
     ctaGithub: "GitHub",
     ctaTelegram: "Telegram",
@@ -244,7 +244,7 @@ const HANDBOOK = {
   },
   es: {
     navLabel: "Contenido",
-    pill: "KyokaiLinux 1.1 · Btrfs zstd:3 · Limine",
+    pill: "KyokaiLinux 1.1.1 · Btrfs zstd:3 · Limine",
     lead: "Fork minimalista de Arch Linux enfocado en poca RAM, juegos fluidos y limpieza durante años. Instalador paso a paso en blanco y negro y actualizaciones desde GitHub.",
     ctaGithub: "GitHub",
     ctaTelegram: "Telegram",
@@ -311,7 +311,7 @@ const HANDBOOK = {
   },
   zh: {
     navLabel: "目录",
-    pill: "KyokaiLinux 1.1 · Btrfs zstd:3 · Limine",
+    pill: "KyokaiLinux 1.1.1 · Btrfs zstd:3 · Limine",
     lead: "面向低内存占用、游戏响应与长期整洁的极简 Arch Linux 分支。黑白分步安装器、安全的 Windows 双系统以及来自 GitHub 的直接更新。",
     ctaGithub: "GitHub",
     ctaTelegram: "Telegram",

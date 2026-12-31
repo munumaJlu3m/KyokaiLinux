@@ -46,18 +46,20 @@ Telegram: https://t.me/kyokailinux
 ### Commands
 
 ```bash
+kyokai-status
+kyokai-doctor
+sudo kyokai-clean --deep
+kyokai-export
+sudo kyokai-restore ~/.config/kyokai/packages.txt
+sudo kyokai-rollback <snapshot-number>
+sudo kyokai-boot-repair
+kyokai-news
+sudo kyokai-mirrors
+sudo kyokai-limine
+sudo kyokai-balance
+sudo kyokai-nodatacow /var/lib/libvirt/images
 sudo kyokai-update
-kyokai-ctl doctor
-kyokai-ctl status
-sudo kyokai-ctl clean --deep
-sudo kyokai-ctl rollback <snapshot-number>
-sudo kyokai-ctl balance-smart
-kyokai-ctl export
-sudo kyokai-ctl restore ~/.config/kyokai/packages.txt
-sudo kyokai-ctl rank-mirrors
-kyokai-ctl snapshot-list
-sudo kyokai-ctl limine-sync
-kyokai-ctl welcome
+kyokai-welcome
 ```
 
 ### Build & test

@@ -1,11 +1,16 @@
 build() {
     add_module overlay
     add_binary btrfs
+    add_binary blkid
+    add_binary lsblk
+    add_binary findmnt
+    add_binary fsck.fat
+    add_binary fsck.ext4
     add_runscript
 }
 
 help() {
     cat <<HELPEOF
-Mounts a writable tmpfs overlay on top of a read-only Btrfs snapshot root.
+Mounts a writable tmpfs overlay over read-only Btrfs snapshots and includes RAM rescue tools.
 HELPEOF
 }

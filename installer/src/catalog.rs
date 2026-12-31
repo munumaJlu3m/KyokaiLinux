@@ -650,6 +650,7 @@ pub fn base_packages(
         "alsa-utils",
         "zram-generator",
         "earlyoom",
+        "nftables",
         "pacman-contrib",
         "fastfetch",
         "sudo",

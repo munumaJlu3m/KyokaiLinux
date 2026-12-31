@@ -1,21 +1,24 @@
 pkgname=kyokai-core
-pkgver=1.1.0
+pkgver=1.1.1
 pkgrel=1
-pkgdesc="KyokaiLinux control utility, hooks, tuning, and maintenance timers"
+pkgdesc="KyokaiLinux control utilities, hooks, firewall, tuning, and maintenance timers"
 arch=('x86_64')
 url="https://github.com/munumaJlu3m/KyokaiLinux"
 license=('GPL-3.0-or-later')
-depends=('btrfs-progs' 'pacman-contrib' 'zram-generator' 'earlyoom' 'fastfetch' 'curl')
+depends=('btrfs-progs' 'pacman-contrib' 'zram-generator' 'earlyoom' 'nftables' 'fastfetch' 'curl')
 makedepends=('cargo')
 options=('!debug')
 backup=(
     'etc/default/earlyoom'
+    'etc/nftables.conf'
     'etc/sysctl.d/99-kyokai.conf'
     'etc/systemd/zram-generator.conf'
     'etc/systemd/journald.conf.d/00-kyokai.conf'
     'etc/systemd/coredump.conf.d/00-kyokai.conf'
     'etc/systemd/logind.conf.d/00-kyokai.conf'
     'etc/fastfetch/config.jsonc'
+    'etc/NetworkManager/conf.d/30-kyokai-mac-rand.conf'
+    'etc/iwd/main.conf'
 )
 
 build() {
@@ -26,10 +29,15 @@ build() {
 package() {
     local root="$startdir/.."
     install -Dm755 "$srcdir/target/release/kyokai-ctl" "$pkgdir/usr/local/bin/kyokai-ctl"
-    ln -sf /usr/local/bin/kyokai-ctl "$pkgdir/usr/local/bin/kyokai-update"
+    for cmd in kyokai-update kyokai-status kyokai-doctor kyokai-clean kyokai-export kyokai-restore kyokai-rollback kyokai-mirrors kyokai-limine kyokai-boot-repair kyokai-news kyokai-balance kyokai-nodatacow kyokai-welcome; do
+        ln -sf /usr/local/bin/kyokai-ctl "$pkgdir/usr/local/bin/$cmd"
+    done
     install -Dm644 "$root/system/os-release" "$pkgdir/usr/share/kyokai/os-release"
     install -Dm644 "$root/system/lsb-release" "$pkgdir/usr/share/kyokai/lsb-release"
     install -Dm644 "$root/system/issue" "$pkgdir/usr/share/kyokai/issue"
+    install -Dm644 "$root/system/nftables.conf" "$pkgdir/etc/nftables.conf"
+    install -Dm644 "$root/system/NetworkManager/conf.d/30-kyokai-mac-rand.conf" "$pkgdir/etc/NetworkManager/conf.d/30-kyokai-mac-rand.conf"
+    install -Dm644 "$root/system/iwd/main.conf" "$pkgdir/etc/iwd/main.conf"
     install -Dm644 "$root/system/fastfetch/config.jsonc" "$pkgdir/etc/fastfetch/config.jsonc"
     install -Dm644 "$root/system/fastfetch/logo.txt" "$pkgdir/etc/kyokai/logo.txt"
     install -Dm644 "$root/system/initcpio/install/btrfs-ro-overlay" "$pkgdir/etc/initcpio/install/btrfs-ro-overlay"

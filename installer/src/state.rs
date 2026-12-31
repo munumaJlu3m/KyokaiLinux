@@ -15,6 +15,7 @@ pub enum Screen {
     Language,
     Disk,
     Kernel,
+    LtsBackup,
     Gpu,
     Environment,
     Hostname,
@@ -38,6 +39,7 @@ impl Screen {
             Self::Language => s.step_language,
             Self::Disk => s.step_disk,
             Self::Kernel => s.step_kernel,
+            Self::LtsBackup => s.step_lts_backup,
             Self::Gpu => s.step_gpu,
             Self::Environment => s.step_env,
             Self::Hostname => s.step_hostname,
@@ -105,6 +107,7 @@ pub struct App {
     pub target_options: Vec<TargetOption>,
     pub target_cursor: usize,
     pub kernel_cursor: usize,
+    pub lts_backup_cursor: usize,
     pub gpu_cursor: usize,
     pub env_cursor: usize,
     pub selected_envs: Vec<String>,
@@ -170,6 +173,7 @@ impl App {
             target_options,
             target_cursor,
             kernel_cursor: 0,
+            lts_backup_cursor: 0,
             gpu_cursor,
             env_cursor: 0,
             selected_envs: Vec::new(),
@@ -328,6 +332,7 @@ impl App {
             Screen::Language => self.lang_cursor = self.lang_cursor.saturating_sub(1),
             Screen::Disk => self.target_cursor = self.target_cursor.saturating_sub(1),
             Screen::Kernel => self.kernel_cursor = self.kernel_cursor.saturating_sub(1),
+            Screen::LtsBackup => self.lts_backup_cursor = self.lts_backup_cursor.saturating_sub(1),
             Screen::Gpu => self.gpu_cursor = self.gpu_cursor.saturating_sub(1),
             Screen::Environment => self.env_cursor = self.env_cursor.saturating_sub(1),
             Screen::TimezoneRegion => {
@@ -359,6 +364,11 @@ impl App {
             Screen::Kernel => {
                 if self.kernel_cursor + 1 < KernelChoice::ALL.len() {
                     self.kernel_cursor += 1;
+                }
+            }
+            Screen::LtsBackup => {
+                if self.lts_backup_cursor < 1 {
+                    self.lts_backup_cursor += 1;
                 }
             }
             Screen::Gpu => {
@@ -429,7 +439,14 @@ impl App {
             }
             Screen::Disk => self.screen = Screen::Language,
             Screen::Kernel => self.screen = Screen::Disk,
-            Screen::Gpu => self.screen = Screen::Kernel,
+            Screen::LtsBackup => self.screen = Screen::Kernel,
+            Screen::Gpu => {
+                if self.config.kernel == KernelChoice::LinuxLts {
+                    self.screen = Screen::Kernel;
+                } else {
+                    self.screen = Screen::LtsBackup;
+                }
+            }
             Screen::Environment => self.screen = Screen::Gpu,
             Screen::Hostname => self.screen = Screen::Environment,
             Screen::Username => self.screen = Screen::Hostname,
@@ -465,6 +482,16 @@ impl App {
             }
             Screen::Kernel => {
                 self.config.kernel = KernelChoice::ALL[self.kernel_cursor];
+                if self.config.kernel == KernelChoice::LinuxLts {
+                    self.config.install_lts_backup = false;
+                    self.screen = Screen::Gpu;
+                } else {
+                    self.lts_backup_cursor = 0;
+                    self.screen = Screen::LtsBackup;
+                }
+            }
+            Screen::LtsBackup => {
+                self.config.install_lts_backup = self.lts_backup_cursor == 0;
                 self.screen = Screen::Gpu;
             }
             Screen::Gpu => {

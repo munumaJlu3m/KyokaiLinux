@@ -30,6 +30,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Screen::Language => draw_language(frame, area, app),
         Screen::Disk => draw_disk(frame, area, app),
         Screen::Kernel => draw_kernel(frame, area, app),
+        Screen::LtsBackup => draw_lts_backup(frame, area, app),
         Screen::Gpu => draw_gpu(frame, area, app),
         Screen::Environment => draw_env(frame, area, app),
         Screen::Hostname => draw_text_input(
@@ -358,6 +359,19 @@ fn draw_two_choice(frame: &mut Frame, area: Rect, title: &str, a: &str, b: &str,
     );
 }
 
+fn draw_lts_backup(frame: &mut Frame, area: Rect, app: &App) {
+    let s = strings(app.lang);
+    draw_two_choice(
+        frame,
+        area,
+        app.screen.title(app.lang),
+        s.lts_on,
+        s.lts_off,
+        app.lts_backup_cursor,
+        48,
+    );
+}
+
 fn draw_snapshots(frame: &mut Frame, area: Rect, app: &App) {
     let s = strings(app.lang);
     draw_two_choice(frame, area, app.screen.title(app.lang), s.snap_on, s.snap_off, app.snap_cursor, 46);
@@ -451,6 +465,14 @@ fn draw_summary(frame: &mut Frame, area: Rect, app: &App) {
         (s.lbl_boot, format!("Limine ({})", app.config.firmware.label())),
         (s.lbl_fs, "Btrfs (zstd:3)".to_string()),
         (s.lbl_kernel, app.config.kernel.label().to_string()),
+        (
+            s.lbl_lts_backup,
+            if app.config.install_lts_backup {
+                s.on.to_string()
+            } else {
+                s.off.to_string()
+            },
+        ),
         (s.lbl_gpu, app.config.gpu.label().to_string()),
         (s.lbl_env, env_names.join(", ")),
         (s.lbl_mirror, mirror_txt),

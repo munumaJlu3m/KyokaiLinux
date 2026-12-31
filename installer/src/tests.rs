@@ -116,10 +116,12 @@ fn limine_config_hides_green_help_and_uses_monochrome() {
         timeout_secs: 3,
         enable_snapper: true,
     };
-    let conf = generate_limine_conf(&meta);
+    let conf = generate_limine_conf(&meta, true);
     assert!(conf.contains("interface_branding: KyokaiLinux"));
     assert!(conf.contains("interface_help_hidden: yes"));
     assert!(conf.contains("interface_help_colour: 888888"));
+    assert!(conf.contains("RAM rescue shell"));
+    assert!(conf.contains("vmlinuz-linux-lts"));
     assert!(conf.contains("compress=zstd:3"));
     assert!(conf.contains("protocol: efi_chainload"));
     assert!(!conf.contains('#'));
@@ -205,7 +207,6 @@ fn cachyos_kernel_and_timezone_split_work() {
     assert!(crate::install::generate_pacman_conf(true, true).contains("[cachyos]"));
     assert!(crate::install::generate_pacman_conf(false, true).contains("[multilib]"));
     assert!(!crate::install::generate_pacman_conf(false, false).contains("[cachyos]"));
-    assert!(crate::install::generate_sysctl_config(16384).contains("vm.dirty_bytes"));
     assert!(crate::install::generate_bootspace_hook().contains("AbortOnFail"));
     let probe = crate::model::SystemProbe {
         firmware: FirmwareMode::Uefi,
@@ -239,11 +240,12 @@ fn desktop_catalog_branding_and_languages_are_valid() {
     assert_eq!(find_desktop("hyprland").display_manager, Some("greetd"));
     let base = base_packages(KernelChoice::Linux, "amd", true, true, NetworkStack::NetworkManager);
     assert!(base.contains(&"earlyoom"));
+    assert!(base.contains(&"nftables"));
     assert!(base.contains(&"wqy-microhei"));
     assert!(!base_packages(KernelChoice::Linux, "amd", false, false, NetworkStack::SystemdNetworkdIwd).contains(&"wqy-microhei"));
     assert!(crate::install::dm_enable_script("ly").contains("ly@tty2.service"));
-    assert!(crate::install::generate_sysctl_config(16384).contains("tcp_congestion_control = bbr"));
-    assert!(crate::install::generate_sysctl_config(2048).contains("min_free_kbytes = 16384"));
+    assert!(crate::install::generate_lowram_sysctl().contains("min_free_kbytes = 16384"));
+    assert!(crate::install::generate_lowram_sysctl().contains("vfs_cache_pressure = 100"));
     assert!(gpu_packages(GpuChoice::NvidiaOpen, KernelChoice::LinuxZen).contains(&"nvidia-open-dkms"));
     assert_eq!(OS_NAME, "KyokaiLinux");
     assert!(generate_os_release().contains("NAME=\"KyokaiLinux\""));
@@ -370,6 +372,7 @@ fn tui_renders_every_wizard_screen_centered_without_bottom_hints() {
         crate::state::Screen::Language,
         crate::state::Screen::Disk,
         crate::state::Screen::Kernel,
+        crate::state::Screen::LtsBackup,
         crate::state::Screen::Gpu,
         crate::state::Screen::Environment,
         crate::state::Screen::Hostname,

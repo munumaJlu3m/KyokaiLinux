@@ -5,6 +5,23 @@ use std::path::Path;
 pub const BTRFS_OPTS: &str = "noatime,compress=zstd:3,space_cache=v2";
 pub const MAX_LIMINE_SNAPSHOTS: usize = 2;
 
+pub const KYOKAI_ALIASES: &[(&str, &str)] = &[
+    ("kyokai-update", "update"),
+    ("kyokai-status", "status"),
+    ("kyokai-doctor", "doctor"),
+    ("kyokai-clean", "clean"),
+    ("kyokai-export", "export"),
+    ("kyokai-restore", "restore"),
+    ("kyokai-rollback", "rollback"),
+    ("kyokai-mirrors", "rank-mirrors"),
+    ("kyokai-limine", "limine-sync"),
+    ("kyokai-boot-repair", "boot-repair"),
+    ("kyokai-news", "check-news"),
+    ("kyokai-balance", "balance-smart"),
+    ("kyokai-nodatacow", "nodatacow"),
+    ("kyokai-welcome", "welcome"),
+];
+
 pub const DEFAULT_MIRRORS: &[&str] = &[
     "https://mirror.yandex.ru/archlinux/$repo/os/$arch",
     "https://geo.mirror.pkgbuild.com/$repo/os/$arch",
@@ -42,6 +59,8 @@ pub struct BootMeta {
 pub struct SnapshotRef {
     pub number: u64,
     pub label: String,
+    pub kernel_vmlinuz: Option<String>,
+    pub kernel_initramfs: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -178,7 +197,7 @@ pub fn render_limine_conf(
     let extra = meta.extra_cmdline.trim();
     for k in &active_kernels {
         let mut cmdline = format!(
-            "root=UUID={} rootflags=subvol=@,{} rw quiet loglevel=3",
+            "root=UUID={} rootflags=subvol=@,{} rw quiet loglevel=3 nowatchdog",
             meta.root_uuid, BTRFS_OPTS
         );
         if !extra.is_empty() {
@@ -195,29 +214,50 @@ pub fn render_limine_conf(
         out.push_str(&format!("    cmdline: {}\n\n", cmdline));
     }
     let primary = active_kernels[0];
-    out.push_str(&format!("/KyokaiLinux ({}, recovery)\n", primary.name));
+    let rescue_kernel = active_kernels
+        .iter()
+        .find(|k| k.name == "linux-lts")
+        .copied()
+        .unwrap_or(primary);
+    out.push_str(&format!("/KyokaiLinux ({}, recovery)\n", rescue_kernel.name));
     out.push_str("    protocol: linux\n");
-    out.push_str(&format!("    path: boot():/{}\n", primary.vmlinuz));
+    out.push_str(&format!("    path: boot():/{}\n", rescue_kernel.vmlinuz));
     if let Some(ucode) = &meta.cpu_ucode {
         out.push_str(&format!("    module_path: boot():/{}\n", ucode));
     }
-    out.push_str(&format!("    module_path: boot():/{}\n", primary.initramfs));
+    out.push_str(&format!("    module_path: boot():/{}\n", rescue_kernel.initramfs));
     out.push_str(&format!(
         "    cmdline: root=UUID={} rootflags=subvol=@,{} rw systemd.unit=rescue.target\n",
         meta.root_uuid, BTRFS_OPTS
     ));
+    out.push_str("\n/KyokaiLinux (RAM rescue shell)\n");
+    out.push_str("    protocol: linux\n");
+    out.push_str(&format!("    path: boot():/{}\n", rescue_kernel.vmlinuz));
+    if let Some(ucode) = &meta.cpu_ucode {
+        out.push_str(&format!("    module_path: boot():/{}\n", ucode));
+    }
+    out.push_str(&format!("    module_path: boot():/{}\n", rescue_kernel.initramfs));
+    out.push_str("    cmdline: break=premount loglevel=3\n");
     if meta.enable_snapper {
         for snap in snapshots.iter().take(MAX_LIMINE_SNAPSHOTS) {
+            let vml = snap
+                .kernel_vmlinuz
+                .as_deref()
+                .unwrap_or(&rescue_kernel.vmlinuz);
+            let initrd = snap
+                .kernel_initramfs
+                .as_deref()
+                .unwrap_or(&rescue_kernel.initramfs);
             out.push_str(&format!(
                 "\n/KyokaiLinux (snapshot #{}: {})\n",
                 snap.number, snap.label
             ));
             out.push_str("    protocol: linux\n");
-            out.push_str(&format!("    path: boot():/{}\n", primary.vmlinuz));
+            out.push_str(&format!("    path: boot():/{}\n", vml));
             if let Some(ucode) = &meta.cpu_ucode {
                 out.push_str(&format!("    module_path: boot():/{}\n", ucode));
             }
-            out.push_str(&format!("    module_path: boot():/{}\n", primary.initramfs));
+            out.push_str(&format!("    module_path: boot():/{}\n", initrd));
             out.push_str(&format!(
                 "    cmdline: root=UUID={} rootflags=subvol=@snapshots/{}/snapshot,{} ro quiet loglevel=3\n",
                 meta.root_uuid, snap.number, BTRFS_OPTS
