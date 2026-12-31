@@ -19,6 +19,13 @@ for tool in pacstrap mksquashfs xorriso limine cargo; do
     fi
 done
 
+cleanup() {
+    if mountpoint -q "$WORK_DIR/airootfs" 2>/dev/null; then
+        umount -R "$WORK_DIR/airootfs" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
+
 echo "Building Kyōkai [境界] installer binaries..."
 if [ -n "${SUDO_USER:-}" ]; then
     su - "$SUDO_USER" -c "cd '$REPO_ROOT/installer' && cargo build --release"
@@ -26,6 +33,7 @@ else
     (cd "$REPO_ROOT/installer" && cargo build --release)
 fi
 
+cleanup
 rm -rf "$WORK_DIR"
 mkdir -p "$WORK_DIR/airootfs" "$WORK_DIR/iso/kyokai/boot/x86_64" "$WORK_DIR/iso/kyokai/x86_64" "$WORK_DIR/iso/boot/limine" "$WORK_DIR/iso/EFI/BOOT" "$OUT_DIR"
 
@@ -43,10 +51,12 @@ cp "$REPO_ROOT/system/systemd/zram-generator.conf" "$WORK_DIR/airootfs/etc/syste
 mkdir -p "$WORK_DIR/airootfs/etc/systemd/journald.conf.d"
 cp "$REPO_ROOT/system/systemd/journald.conf.d/00-kyokai.conf" "$WORK_DIR/airootfs/etc/systemd/journald.conf.d/00-kyokai.conf"
 
+mount --bind "$WORK_DIR/airootfs" "$WORK_DIR/airootfs"
 arch-chroot "$WORK_DIR/airootfs" locale-gen
 arch-chroot "$WORK_DIR/airootfs" systemctl enable NetworkManager.service
 KVER="$(basename "$(find "$WORK_DIR/airootfs/usr/lib/modules" -mindepth 1 -maxdepth 1 -type d | head -n 1)")"
 arch-chroot "$WORK_DIR/airootfs" mkinitcpio -c /etc/mkinitcpio-live.conf -k "$KVER" -g /boot/initramfs-linux.img
+umount -R "$WORK_DIR/airootfs"
 
 cp "$WORK_DIR/airootfs/boot/vmlinuz-linux" "$WORK_DIR/iso/kyokai/boot/x86_64/vmlinuz-linux"
 cp "$WORK_DIR/airootfs/boot/initramfs-linux.img" "$WORK_DIR/iso/kyokai/boot/x86_64/initramfs-linux.img"

@@ -118,7 +118,7 @@ pub fn generate_lsb_release() -> String {
 }
 
 pub fn generate_fastfetch_logo() -> &'static str {
-    "          ╷           ───┬───           ╷\n          │ ╲            │            ╱ │\n   ───────┼──┴───────────┼───────────┴──┼───────\n          │   ╲          │          ╱   │\n   ───────┼────┴───┬─────┼─────┬───┴────┼───────\n          │        │     │     │        │\n          │   ╭────┴─────┼─────┴────╮   │\n    ▄▄▄▄▄ │   │ ▄  ▄     │     ▄  ▄ │   │ ▄▄▄▄▄▄\n   █ ▄ ▄ █│ ▄▄█▄▄▄▄▄▄▄   │   ▄▄▄▄▄▄▄█▄▄ │█ ▄  ▄ █\n   █ ▀ ▄ █│█ ▄   ▄   █   │   █ ▄ ▄   ▄ █│█    ▀ █\n   █▄▄▄▄▄█│█    ▄    █   │   █   ▄     █│█▄▄▄▄▄▄█\n  ████████│█▄ ▄   ▄ ▄█   │   █▄ ▄   ▄ ▄█│████████\n  ▀▀▀▀▀▀▀▀┴▀▀▀▀▀▀▀▀▀▀▀───┴───▀▀▀▀▀▀▀▀▀▀▀┴▀▀▀▀▀▀▀▀\n                 Kyōkai [境界]\n"
+    "   ┌────┬────┐\n   │    │    │\n   │    │    │\n ──┼────◈────┼──\n   │    │    │\n   │    │    │\n   └────┴────┘\n  Kyōkai [境界]\n"
 }
 
 pub fn generate_fastfetch_config() -> &'static str {
@@ -232,7 +232,7 @@ pub fn generate_paccache_hook() -> &'static str {
 }
 
 pub fn generate_issue() -> &'static str {
-    "\x1b[38;2;74;82;106m───────┼──┴───────────┼───────────┴──┼───────\x1b[0m\n\x1b[38;2;232;236;245mKyōkai [境界]\x1b[0m  ::  \\n  ::  \\l\n\x1b[38;2;104;112;134mnode ready :: btrfs zstd:3 :: limine\x1b[0m\n\n"
+    "   ┌──┬──┐\n \x1b[38;2;126;140;168m──┼──\x1b[38;2;168;59;74m◈\x1b[38;2;126;140;168m──┼──\x1b[0m  \x1b[38;2;232;236;245mKyōkai [境界]\x1b[0m  ::  \\n  ::  \\l\n   └──┴──┘    \x1b[38;2;104;112;134mbtrfs zstd:3 :: limine\x1b[0m\n\n"
 }
 
 pub fn generate_greetd_config(session_cmd: &str) -> String {
@@ -444,7 +444,15 @@ pub fn run_install(
         )?;
         write_target(
             "/etc/skel/.bashrc",
-            "export PATH=\"$HOME/.local/bin:$PATH\"\nalias clean='sudo kyokai-ctl clean'\nalias snap='sudo kyokai-ctl snapshot-list'\n",
+            "export PATH=\"$HOME/.local/bin:$PATH\"\nalias clean='sudo kyokai-ctl clean'\nalias snap='sudo kyokai-ctl snapshot-list'\nif [ -t 1 ] && [ -x /usr/local/bin/kyokai-ctl ]; then\n    /usr/local/bin/kyokai-ctl welcome --once\nfi\n",
+        )?;
+        write_target(
+            "/etc/profile.d/kyokai-welcome.sh",
+            "case \"$-\" in\n    *i*)\n        if [ \"$(id -u)\" -ne 0 ] && [ -x /usr/local/bin/kyokai-ctl ]; then\n            /usr/local/bin/kyokai-ctl welcome --once\n        fi\n        ;;\nesac\n",
+        )?;
+        write_target(
+            "/etc/xdg/autostart/kyokai-welcome.desktop",
+            "[Desktop Entry]\nType=Application\nName=Kyōkai Welcome\nExec=/usr/local/bin/kyokai-ctl welcome-desktop\nTerminal=false\nNoDisplay=true\n",
         )?;
         write_target("/etc/systemd/zram-generator.conf", generate_zram_config())?;
         write_target(

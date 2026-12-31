@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kyōkai [境界] — Handbook</title>
+  <meta name="description" content="Handbook for Kyōkai [境界], a minimalist Arch Linux fork with Btrfs zstd:3 and Limine.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="scanlines" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="horizon" aria-hidden="true">
+      <span class="horizon-node"></span>
+    </div>
+    <div class="topbar-inner">
+      <a class="brand" href="#overview">
+        <svg class="emblem" viewBox="0 0 64 40" width="38" height="24" aria-hidden="true">
+          <rect x="14" y="6" width="36" height="28" fill="none" stroke="currentColor" stroke-width="2"/>
+          <line x1="32" y1="6" x2="32" y2="34" stroke="currentColor" stroke-width="2"/>
+          <line x1="0" y1="20" x2="64" y2="20" stroke="#7e8ca8" stroke-width="2"/>
+          <polygon points="32,14 38,20 32,26 26,20" fill="#a83b4a"/>
+        </svg>
+        <span class="brand-name">Kyōkai [境界]</span>
+      </a>
+      <nav class="lang-switch" aria-label="Language">
+        <button type="button" data-lang="en">EN</button>
+        <button type="button" data-lang="ru">RU</button>
+        <button type="button" data-lang="ja">JA</button>
+        <button type="button" data-lang="es">ES</button>
+        <button type="button" data-lang="zh">ZH</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="shell">
+    <aside class="sidebar">
+      <div class="sidebar-label" id="nav-label">INDEX</div>
+      <nav id="toc" class="toc"></nav>
+      <div class="sidebar-meta">
+        <div><span>FS</span><strong>btrfs zstd:3</strong></div>
+        <div><span>BOOT</span><strong>limine</strong></div>
+        <div><span>LOCALE</span><strong>en_US.UTF-8</strong></div>
+        <div><span>AUDIO</span><strong>pipewire</strong></div>
+      </div>
+    </aside>
+
+    <article class="content">
+      <section id="hero" class="hero">
+        <svg class="hero-emblem" viewBox="0 0 180 96" width="180" height="96" aria-hidden="true">
+          <line x1="0" y1="48" x2="180" y2="48" stroke="#4a526a" stroke-width="1.5"/>
+          <rect x="48" y="14" width="84" height="68" fill="#0d0f16" stroke="#7e8ca8" stroke-width="2"/>
+          <line x1="90" y1="14" x2="90" y2="82" stroke="#4a526a" stroke-width="1.5"/>
+          <line x1="16" y1="48" x2="164" y2="48" stroke="#7e8ca8" stroke-width="2"/>
+          <polygon points="90,39 99,48 90,57 81,48" fill="#a83b4a"/>
+        </svg>
+        <div class="eyebrow" id="hero-eyebrow"></div>
+        <h1 id="hero-title">Kyōkai [境界]</h1>
+        <p class="lead" id="hero-lead"></p>
+        <div class="cta-row">
+          <a class="btn primary" href="https://github.com/munumaJlu3m/KyokaiLinux" target="_blank" rel="noopener" id="cta-github"></a>
+          <a class="btn" href="https://t.me/kyokailinux" target="_blank" rel="noopener" id="cta-telegram"></a>
+          <a class="btn" href="https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md" target="_blank" rel="noopener" id="cta-screens"></a>
+        </div>
+      </section>
+
+      <div id="sections"></div>
+    </article>
+  </main>
+
+  <footer class="footer">
+    <span>Kyōkai [境界] :: GPL-3.0-or-later</span>
+    <span class="footer-links">
+      <a href="https://github.com/munumaJlu3m/KyokaiLinux" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://t.me/kyokailinux" target="_blank" rel="noopener">Telegram</a>
+      <a href="https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md" target="_blank" rel="noopener">Screens</a>
+    </span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

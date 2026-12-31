@@ -19,7 +19,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3),
+            Constraint::Length(2),
             Constraint::Min(14),
             Constraint::Length(2),
             Constraint::Length(1),
@@ -38,7 +38,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Screen::Done => draw_done(frame, chunks[1], app),
     }
     draw_keybar(frame, chunks[2], app);
-    art::render_rooftops_footer(chunks[3], frame.buffer_mut(), app.tick);
+    art::render_footer_axis(chunks[3], frame.buffer_mut());
     if let Some(modal) = &app.modal {
         draw_modal(frame, root, modal);
     }
@@ -49,9 +49,9 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
         x: area.x,
         y: area.y,
         width: area.width,
-        height: 2,
+        height: 1,
     };
-    art::render_overhead_wires(wire_area, frame.buffer_mut(), app.tick);
+    art::render_horizon_line(wire_area, frame.buffer_mut(), app.tick);
     let step_idx = app.screen.index().min(Screen::FLOW.len().saturating_sub(1));
     let mut step_spans = Vec::new();
     let mode_tag = if app.dry_run { " [DRY-RUN]" } else { "" };
@@ -83,7 +83,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
     }
     let title_row = Rect {
         x: area.x,
-        y: area.y + 2,
+        y: area.y + 1,
         width: area.width,
         height: 1,
     };
@@ -111,16 +111,16 @@ fn draw_welcome(frame: &mut Frame, area: Rect, app: &App) {
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(56), Constraint::Percentage(44)])
         .split(area);
-    let left_block = panel_block("SIGNAL / SKYLINE", false);
+    let left_block = panel_block("BOUNDARY", false);
     let left_inner = left_block.inner(cols[0]);
     frame.render_widget(left_block, cols[0]);
     let mut art_lines = Vec::new();
-    for line in art::TITLE_BANNER {
-        art_lines.push(Line::from(Span::styled(*line, theme::bright())));
-    }
-    art_lines.push(Line::from(Span::styled(OS_TAGLINE, theme::dim())));
     art_lines.push(Line::from(""));
-    art_lines.extend(art::render_skyline_lines(app.tick));
+    art_lines.push(Line::from(""));
+    art_lines.extend(art::render_emblem_lines(app.tick));
+    art_lines.push(Line::from(""));
+    art_lines.push(Line::from(Span::styled(art::TITLE_WORDMARK, theme::bright())));
+    art_lines.push(Line::from(Span::styled(OS_TAGLINE, theme::dim())));
     frame.render_widget(
         Paragraph::new(art_lines).alignment(Alignment::Center),
         left_inner,
@@ -363,7 +363,7 @@ fn draw_target(frame: &mut Frame, area: Rect, app: &App) {
             )));
         }
         details.push(Line::from(""));
-        details.extend(art::render_mini_art(art::MONITOR_ART, app.tick));
+        details.extend(art::render_mini_art(art::NODE_ART, app.tick));
     }
     frame.render_widget(Paragraph::new(details).wrap(Wrap { trim: true }), right_inner);
 }
@@ -746,7 +746,7 @@ fn draw_done(frame: &mut Frame, area: Rect, app: &App) {
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let mut lines = Vec::new();
-    lines.extend(art::render_skyline_lines(app.tick));
+    lines.extend(art::render_emblem_lines(app.tick));
     lines.push(Line::from(""));
     if app.install_done_ok {
         lines.push(Line::from(Span::styled(

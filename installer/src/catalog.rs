@@ -628,6 +628,7 @@ pub fn base_packages(kernel: KernelChoice, cpu_vendor: &str, enable_snapper: boo
         pkgs.extend([
             "xdg-desktop-portal",
             "pavucontrol",
+            "libnotify",
             "ttf-dejavu",
             "noto-fonts",
             "ttf-jetbrains-mono-nerd",

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -19,6 +19,10 @@ struct BootMeta {
 const BTRFS_OPTS: &str = "noatime,compress=zstd:3,space_cache=v2,discard=async";
 const BOOT_META_PATH: &str = "/etc/kyokai/boot.json";
 const LIMINE_CONF_PATH: &str = "/boot/limine.conf";
+const GITHUB_URL: &str = "https://github.com/munumaJlu3m/KyokaiLinux";
+const TELEGRAM_URL: &str = "https://t.me/kyokailinux";
+const HANDBOOK_URL: &str = "https://munumajlu3m.github.io/KyokaiLinux/";
+const DISCORD_INFO: &str = "https://github.com/munumaJlu3m/KyokaiLinux#community (invite soon)";
 
 fn render_limine(meta: &BootMeta) -> String {
     let mut out = String::new();
@@ -66,6 +70,71 @@ fn render_limine(meta: &BootMeta) -> String {
         ));
     }
     out
+}
+
+fn welcome_marker_path() -> Option<PathBuf> {
+    let home = env::var_os("HOME")?;
+    Some(PathBuf::from(home).join(".config/kyokai/.welcomed"))
+}
+
+fn mark_welcomed() {
+    if let Some(marker) = welcome_marker_path() {
+        if let Some(parent) = marker.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = fs::write(marker, "1\n");
+    }
+}
+
+fn already_welcomed() -> bool {
+    welcome_marker_path().map(|p| p.exists()).unwrap_or(false)
+}
+
+fn cmd_welcome(once: bool) -> Result<(), String> {
+    if once && already_welcomed() {
+        return Ok(());
+    }
+    println!();
+    println!("   ┌────┬────┐");
+    println!(" ──┼────◈────┼──  Kyōkai [境界]");
+    println!("   └────┴────┘    btrfs zstd:3 :: limine");
+    println!();
+    println!("  Welcome. Your system is ready and set up to stay clean.");
+    println!();
+    println!("  Handbook  :: {}", HANDBOOK_URL);
+    println!("  GitHub    :: {}", GITHUB_URL);
+    println!("  Telegram  :: {}", TELEGRAM_URL);
+    println!("  Discord   :: {}", DISCORD_INFO);
+    println!();
+    println!("  Useful commands:");
+    println!("    kyokai-ctl status         check filesystem, zram and timers");
+    println!("    kyokai-ctl clean          prune pacman cache, logs and orphans");
+    println!("    kyokai-ctl snapshot-list  list snapper snapshots");
+    println!("    kyokai-ctl welcome        show this screen again");
+    println!();
+    if once {
+        mark_welcomed();
+    }
+    Ok(())
+}
+
+fn cmd_welcome_desktop() -> Result<(), String> {
+    if already_welcomed() {
+        return Ok(());
+    }
+    let body = format!(
+        "Handbook: {}\nGitHub: {}\nTelegram: {}\nDiscord: {}",
+        HANDBOOK_URL, GITHUB_URL, TELEGRAM_URL, DISCORD_INFO
+    );
+    let sent = Command::new("notify-send")
+        .args(["-u", "normal", "-t", "15000", "Welcome to Kyōkai [境界]", &body])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if sent {
+        mark_welcomed();
+    }
+    Ok(())
 }
 
 fn cmd_limine_sync() -> Result<(), String> {
@@ -147,9 +216,11 @@ fn main() -> ExitCode {
         Some("clean") => cmd_clean(args.iter().any(|a| a == "--auto")),
         Some("snapshot-list") => cmd_snapshot_list(),
         Some("status") => cmd_status(),
+        Some("welcome") => cmd_welcome(args.iter().any(|a| a == "--once")),
+        Some("welcome-desktop") => cmd_welcome_desktop(),
         _ => {
             println!("Kyōkai [境界] control utility");
-            println!("Usage: kyokai-ctl <limine-sync|clean [--auto]|snapshot-list|status>");
+            println!("Usage: kyokai-ctl <welcome [--once]|welcome-desktop|limine-sync|clean [--auto]|snapshot-list|status>");
             Ok(())
         }
     };
