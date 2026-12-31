@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 default-run = "kyokai-installer"
 license = "GPL-3.0-or-later"
-description = "Console installer and system utilities for Kyōkai [境界]"
+description = "Console installer and system utilities for KyokaiLinux"
 
 [[bin]]
 name = "kyokai-installer"

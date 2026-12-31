@@ -7,7 +7,7 @@ pub const DESKTOPS: &[DesktopEntry] = &[
         category: DesktopCategory::Minimal,
         packages: &[],
         display_manager: None,
-        summary: "Pure console Kyōkai [境界]. Zero GUI bloat, maximum control.",
+        summary: "Pure console KyokaiLinux. Zero GUI bloat, maximum control.",
         approx_mb: 0,
     },
     DesktopEntry {
@@ -609,7 +609,11 @@ pub fn base_packages(kernel: KernelChoice, cpu_vendor: &str, enable_snapper: boo
         "sof-firmware",
         "alsa-utils",
         "zram-generator",
+        "earlyoom",
+        "irqbalance",
+        "ananicy-cpp",
         "pacman-contrib",
+        "wqy-microhei",
         "fastfetch",
         "sudo",
         "nano",
@@ -631,7 +635,6 @@ pub fn base_packages(kernel: KernelChoice, cpu_vendor: &str, enable_snapper: boo
             "libnotify",
             "ttf-dejavu",
             "noto-fonts",
-            "wqy-microhei",
             "ttf-jetbrains-mono-nerd",
         ]);
     }

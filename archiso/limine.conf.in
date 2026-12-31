@@ -1,19 +1,19 @@
 timeout: 3
 verbose: no
-interface_branding: Kyōkai [境界] Live Installer
-interface_branding_colour: e8ecf5
-term_palette: 0a0b10;a83b4a;6fa388;c29b59;7e8ca8;8c7a9b;6f97a3;cfd6e6
-term_palette_bright: 687086;d25262;85bfa1;d9b372;9aa9c4;a594b5;8eb6c2;e8ecf5
-term_background: 0a0b10
-term_foreground: cfd6e6
+interface_branding: KyokaiLinux
+interface_branding_colour: e5e5e5
+term_palette: 000000;cccccc;cccccc;cccccc;666666;aaaaaa;bbbbbb;e5e5e5
+term_palette_bright: 888888;ffffff;e5e5e5;e5e5e5;999999;cccccc;dddddd;ffffff
+term_background: 000000
+term_foreground: e5e5e5
 
-/Kyōkai [境界] (Install)
+/KyokaiLinux (Install)
     protocol: linux
     path: boot():/kyokai/boot/x86_64/vmlinuz-linux
     module_path: boot():/kyokai/boot/x86_64/initramfs-linux.img
     cmdline: archisobasedir=kyokai archisolabel=%ISO_LABEL% cow_spacesize=2G quiet loglevel=3
 
-/Kyōkai [境界] (Safe Copy to RAM)
+/KyokaiLinux (Copy to RAM)
     protocol: linux
     path: boot():/kyokai/boot/x86_64/vmlinuz-linux
     module_path: boot():/kyokai/boot/x86_64/initramfs-linux.img

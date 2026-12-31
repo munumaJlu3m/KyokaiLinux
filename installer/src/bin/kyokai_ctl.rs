@@ -3,6 +3,8 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+use std::thread;
+use std::time::Instant;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct BootMeta {
@@ -16,6 +18,12 @@ struct BootMeta {
     enable_snapper: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SnapshotRef {
+    number: u64,
+    label: String,
+}
+
 const BTRFS_OPTS: &str = "noatime,compress=zstd:3,space_cache=v2,discard=async";
 const BOOT_META_PATH: &str = "/etc/kyokai/boot.json";
 const LIMINE_CONF_PATH: &str = "/boot/limine.conf";
@@ -23,18 +31,77 @@ const GITHUB_URL: &str = "https://github.com/munumaJlu3m/KyokaiLinux";
 const TELEGRAM_URL: &str = "https://t.me/kyokailinux";
 const HANDBOOK_URL: &str = "https://munumajlu3m.github.io/KyokaiLinux/";
 const DISCORD_INFO: &str = "https://github.com/munumaJlu3m/KyokaiLinux#community (invite soon)";
+const MAX_LIMINE_SNAPSHOTS: usize = 2;
 
-fn render_limine(meta: &BootMeta) -> String {
+const DEFAULT_MIRRORS: &[&str] = &[
+    "https://geo.mirror.pkgbuild.com/$repo/os/$arch",
+    "https://fastly.mirror.pkgbuild.com/$repo/os/$arch",
+    "https://mirror.rackspace.com/archlinux/$repo/os/$arch",
+    "https://mirrors.kernel.org/archlinux/$repo/os/$arch",
+    "https://mirror.pkgbuild.com/$repo/os/$arch",
+    "https://mirror.leaseweb.net/archlinux/$repo/os/$arch",
+    "https://europe.mirror.pkgbuild.com/$repo/os/$arch",
+    "https://asia.mirror.pkgbuild.com/$repo/os/$arch",
+    "https://mirror.yandex.ru/archlinux/$repo/os/$arch",
+    "https://mirrors.ustc.edu.cn/archlinux/$repo/os/$arch",
+];
+
+fn latest_snapshots(root_dir: &Path, limit: usize) -> Vec<SnapshotRef> {
+    let Ok(entries) = fs::read_dir(root_dir) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let Ok(num) = name.parse::<u64>() else {
+            continue;
+        };
+        if num == 0 {
+            continue;
+        }
+        let snap_path = entry.path().join("snapshot");
+        if !snap_path.is_dir() {
+            continue;
+        }
+        let info_xml = entry.path().join("info.xml");
+        let desc = fs::read_to_string(&info_xml)
+            .ok()
+            .and_then(|xml| extract_xml_tag(&xml, "description"))
+            .unwrap_or_else(|| "snapshot".to_string());
+        let label = desc.trim().chars().take(28).collect::<String>();
+        found.push(SnapshotRef {
+            number: num,
+            label: if label.is_empty() {
+                "snapshot".to_string()
+            } else {
+                label
+            },
+        });
+    }
+    found.sort_by(|a, b| b.number.cmp(&a.number));
+    found.truncate(limit.min(MAX_LIMINE_SNAPSHOTS));
+    found
+}
+
+fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
+    let open = format!("<{}>", tag);
+    let close = format!("</{}>", tag);
+    let start = xml.find(&open)? + open.len();
+    let end = xml[start..].find(&close)?;
+    Some(xml[start..start + end].to_string())
+}
+
+fn render_limine(meta: &BootMeta, snapshots: &[SnapshotRef]) -> String {
     let mut out = String::new();
     out.push_str(&format!("timeout: {}\n", meta.timeout_secs));
     out.push_str("verbose: no\n");
     out.push_str("remember_last_entry: yes\n");
-    out.push_str("interface_branding: Kyōkai [境界]\n");
-    out.push_str("interface_branding_colour: e8ecf5\n");
-    out.push_str("term_palette: 0a0b10;a83b4a;6fa388;c29b59;7e8ca8;8c7a9b;6f97a3;cfd6e6\n");
-    out.push_str("term_palette_bright: 687086;d25262;85bfa1;d9b372;9aa9c4;a594b5;8eb6c2;e8ecf5\n");
-    out.push_str("term_background: 0a0b10\n");
-    out.push_str("term_foreground: cfd6e6\n\n");
+    out.push_str("interface_branding: KyokaiLinux\n");
+    out.push_str("interface_branding_colour: e5e5e5\n");
+    out.push_str("term_palette: 000000;cccccc;cccccc;cccccc;666666;aaaaaa;bbbbbb;e5e5e5\n");
+    out.push_str("term_palette_bright: 888888;ffffff;e5e5e5;e5e5e5;999999;cccccc;dddddd;ffffff\n");
+    out.push_str("term_background: 000000\n");
+    out.push_str("term_foreground: e5e5e5\n\n");
     let mut cmdline = format!(
         "root=UUID={} rootflags=subvol=@,{} rw quiet loglevel=3",
         meta.root_uuid, BTRFS_OPTS
@@ -43,7 +110,7 @@ fn render_limine(meta: &BootMeta) -> String {
         cmdline.push(' ');
         cmdline.push_str(meta.extra_cmdline.trim());
     }
-    out.push_str("/Kyōkai [境界]\n");
+    out.push_str("/KyokaiLinux\n");
     out.push_str("    protocol: linux\n");
     out.push_str(&format!("    path: boot():/{}\n", meta.kernel_vmlinuz));
     if let Some(ucode) = &meta.cpu_ucode {
@@ -51,7 +118,7 @@ fn render_limine(meta: &BootMeta) -> String {
     }
     out.push_str(&format!("    module_path: boot():/{}\n", meta.kernel_initramfs));
     out.push_str(&format!("    cmdline: {}\n", cmdline));
-    out.push_str("\n/Kyōkai [境界] (recovery)\n");
+    out.push_str("\n/KyokaiLinux (recovery)\n");
     out.push_str("    protocol: linux\n");
     out.push_str(&format!("    path: boot():/{}\n", meta.kernel_vmlinuz));
     if let Some(ucode) = &meta.cpu_ucode {
@@ -62,6 +129,24 @@ fn render_limine(meta: &BootMeta) -> String {
         "    cmdline: root=UUID={} rootflags=subvol=@,{} rw systemd.unit=rescue.target\n",
         meta.root_uuid, BTRFS_OPTS
     ));
+    if meta.enable_snapper {
+        for snap in snapshots.iter().take(MAX_LIMINE_SNAPSHOTS) {
+            out.push_str(&format!(
+                "\n/KyokaiLinux (snapshot #{}: {})\n",
+                snap.number, snap.label
+            ));
+            out.push_str("    protocol: linux\n");
+            out.push_str(&format!("    path: boot():/{}\n", meta.kernel_vmlinuz));
+            if let Some(ucode) = &meta.cpu_ucode {
+                out.push_str(&format!("    module_path: boot():/{}\n", ucode));
+            }
+            out.push_str(&format!("    module_path: boot():/{}\n", meta.kernel_initramfs));
+            out.push_str(&format!(
+                "    cmdline: root=UUID={} rootflags=subvol=@snapshots/{}/snapshot,{} rw quiet loglevel=3\n",
+                meta.root_uuid, snap.number, BTRFS_OPTS
+            ));
+        }
+    }
     if let Some(win_partuuid) = &meta.windows_esp_partuuid {
         out.push_str("\n/Windows\n");
         out.push_str("    protocol: efi_chainload\n");
@@ -96,21 +181,19 @@ fn cmd_welcome(once: bool) -> Result<(), String> {
         return Ok(());
     }
     println!();
-    println!("   ┌────┬────┐");
-    println!(" ──┼────◈────┼──  Kyōkai [境界]");
-    println!("   └────┴────┘    btrfs zstd:3 :: limine");
-    println!();
-    println!("  Welcome. Your system is ready and set up to stay clean.");
+    println!("  KyokaiLinux  ::  btrfs zstd:3  ::  limine");
     println!();
     println!("  Handbook  :: {}", HANDBOOK_URL);
     println!("  GitHub    :: {}", GITHUB_URL);
     println!("  Telegram  :: {}", TELEGRAM_URL);
     println!("  Discord   :: {}", DISCORD_INFO);
     println!();
-    println!("  Useful commands:");
-    println!("    kyokai-ctl status         check filesystem, zram and timers");
-    println!("    kyokai-ctl clean          prune pacman cache, logs and orphans");
+    println!("  Commands:");
+    println!("    kyokai-ctl status         filesystem, zram, timers");
+    println!("    kyokai-ctl clean          prune cache, logs, orphans");
+    println!("    kyokai-ctl rank-mirrors   pick top 5 fastest mirrors");
     println!("    kyokai-ctl snapshot-list  list snapper snapshots");
+    println!("    kyokai-ctl limine-sync    rebuild limine.conf + 1-2 snapshots");
     println!("    kyokai-ctl welcome        show this screen again");
     println!();
     if once {
@@ -128,7 +211,7 @@ fn cmd_welcome_desktop() -> Result<(), String> {
         HANDBOOK_URL, GITHUB_URL, TELEGRAM_URL, DISCORD_INFO
     );
     let sent = Command::new("notify-send")
-        .args(["-u", "normal", "-t", "15000", "Welcome to Kyōkai [境界]", &body])
+        .args(["-u", "normal", "-t", "15000", "Welcome to KyokaiLinux", &body])
         .status()
         .map(|s| s.success())
         .unwrap_or(false);
@@ -143,17 +226,102 @@ fn cmd_limine_sync() -> Result<(), String> {
         .map_err(|e| format!("Failed to read {}: {}", BOOT_META_PATH, e))?;
     let meta: BootMeta = serde_json::from_str(&raw)
         .map_err(|e| format!("Failed to parse {}: {}", BOOT_META_PATH, e))?;
-    let conf = render_limine(&meta);
+    let snaps = if meta.enable_snapper {
+        latest_snapshots(Path::new("/.snapshots"), MAX_LIMINE_SNAPSHOTS)
+    } else {
+        Vec::new()
+    };
+    let conf = render_limine(&meta, &snaps);
     let tmp = "/boot/.limine.conf.tmp";
     fs::write(tmp, conf).map_err(|e| format!("Failed to write {}: {}", tmp, e))?;
     fs::rename(tmp, LIMINE_CONF_PATH)
         .map_err(|e| format!("Failed to move into {}: {}", LIMINE_CONF_PATH, e))?;
-    println!("Synced {} for Kyōkai [境界]", LIMINE_CONF_PATH);
+    println!(
+        "Synced {} ({} snapshot entry/entries)",
+        LIMINE_CONF_PATH,
+        snaps.len()
+    );
+    Ok(())
+}
+
+fn cmd_rank_mirrors() -> Result<(), String> {
+    let mut candidates = Vec::new();
+    if let Ok(raw) = fs::read_to_string("/etc/pacman.d/mirrorlist") {
+        for line in raw.lines() {
+            if let Some(rest) = line.trim().strip_prefix("Server") {
+                if let Some((_, url)) = rest.split_once('=') {
+                    let u = url.trim().to_string();
+                    if u.starts_with("https://") && !candidates.contains(&u) {
+                        candidates.push(u);
+                    }
+                }
+            }
+        }
+    }
+    for m in DEFAULT_MIRRORS {
+        let s = (*m).to_string();
+        if !candidates.contains(&s) {
+            candidates.push(s);
+        }
+    }
+    candidates.truncate(20);
+    let handles: Vec<_> = candidates
+        .into_iter()
+        .map(|m| {
+            thread::spawn(move || {
+                let url = m.replace("$repo", "core").replace("$arch", "x86_64") + "/core.db";
+                let start = Instant::now();
+                let out = Command::new("curl")
+                    .args([
+                        "-sIL",
+                        "--max-time",
+                        "3",
+                        "--connect-timeout",
+                        "2",
+                        "-o",
+                        "/dev/null",
+                        "-w",
+                        "%{http_code}",
+                        &url,
+                    ])
+                    .output()
+                    .ok()?;
+                if !out.status.success() {
+                    return None;
+                }
+                let code = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if code == "200" || code == "301" || code == "302" {
+                    Some((start.elapsed().as_millis(), m))
+                } else {
+                    None
+                }
+            })
+        })
+        .collect();
+    let mut ranked = Vec::new();
+    for h in handles {
+        if let Ok(Some(item)) = h.join() {
+            ranked.push(item);
+        }
+    }
+    if ranked.is_empty() {
+        return Err("No reachable mirrors found".to_string());
+    }
+    ranked.sort_by_key(|(ms, _)| *ms);
+    ranked.truncate(5);
+    let mut out = String::new();
+    for (ms, url) in &ranked {
+        println!("  {} ms :: {}", ms, url);
+        out.push_str(&format!("Server = {}\n", url));
+    }
+    fs::write("/etc/pacman.d/mirrorlist", out)
+        .map_err(|e| format!("Failed to write mirrorlist: {}", e))?;
+    println!("Updated /etc/pacman.d/mirrorlist with top {} mirrors.", ranked.len());
     Ok(())
 }
 
 fn cmd_clean(auto: bool) -> Result<(), String> {
-    println!("Kyōkai [境界] maintenance starting...");
+    println!("KyokaiLinux maintenance starting...");
     let _ = Command::new("paccache").args(["-rk2"]).status();
     let _ = Command::new("paccache").args(["-ruk0"]).status();
     let _ = Command::new("journalctl")
@@ -178,7 +346,7 @@ fn cmd_clean(auto: bool) -> Result<(), String> {
 
 fn cmd_snapshot_list() -> Result<(), String> {
     if !Path::new("/etc/snapper/configs/root").exists() {
-        println!("Snapper is not enabled on this installation.");
+        println!("Snapper is not enabled.");
         return Ok(());
     }
     let status = Command::new("snapper")
@@ -186,14 +354,14 @@ fn cmd_snapshot_list() -> Result<(), String> {
         .status()
         .map_err(|e| format!("Failed to run snapper: {}", e))?;
     if !status.success() {
-        return Err("snapper list returned non-zero status".to_string());
+        return Err("snapper list failed".to_string());
     }
     Ok(())
 }
 
 fn cmd_status() -> Result<(), String> {
-    println!("Kyōkai [境界] system status");
-    println!("────────────────────────────");
+    println!("KyokaiLinux status");
+    println!("──────────────────");
     let _ = Command::new("findmnt")
         .args(["-o", "TARGET,FSTYPE,OPTIONS", "/"])
         .status();
@@ -207,6 +375,14 @@ fn cmd_status() -> Result<(), String> {
             "fstrim.timer",
         ])
         .status();
+    let _ = Command::new("systemctl")
+        .args([
+            "is-active",
+            "earlyoom",
+            "irqbalance",
+            "ananicy-cpp",
+        ])
+        .status();
     Ok(())
 }
 
@@ -214,14 +390,15 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let res = match args.first().map(|s| s.as_str()) {
         Some("limine-sync") => cmd_limine_sync(),
+        Some("rank-mirrors") => cmd_rank_mirrors(),
         Some("clean") => cmd_clean(args.iter().any(|a| a == "--auto")),
         Some("snapshot-list") => cmd_snapshot_list(),
         Some("status") => cmd_status(),
         Some("welcome") => cmd_welcome(args.iter().any(|a| a == "--once")),
         Some("welcome-desktop") => cmd_welcome_desktop(),
         _ => {
-            println!("Kyōkai [境界] control utility");
-            println!("Usage: kyokai-ctl <welcome [--once]|welcome-desktop|limine-sync|clean [--auto]|snapshot-list|status>");
+            println!("KyokaiLinux control utility");
+            println!("Usage: kyokai-ctl <welcome [--once]|welcome-desktop|limine-sync|rank-mirrors|clean [--auto]|snapshot-list|status>");
             Ok(())
         }
     };
@@ -231,5 +408,35 @@ fn main() -> ExitCode {
             eprintln!("error: {}", e);
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limine_includes_at_most_two_latest_snapshots() {
+        let meta = BootMeta {
+            kernel_vmlinuz: "vmlinuz-linux".to_string(),
+            kernel_initramfs: "initramfs-linux.img".to_string(),
+            root_uuid: "uuid-1".to_string(),
+            cpu_ucode: None,
+            extra_cmdline: String::new(),
+            windows_esp_partuuid: Some("win-1".to_string()),
+            timeout_secs: 5,
+            enable_snapper: true,
+        };
+        let snaps = vec![
+            SnapshotRef { number: 12, label: "post".to_string() },
+            SnapshotRef { number: 11, label: "pre".to_string() },
+            SnapshotRef { number: 10, label: "old".to_string() },
+        ];
+        let conf = render_limine(&meta, &snaps);
+        assert!(conf.contains("snapshot #12"));
+        assert!(conf.contains("snapshot #11"));
+        assert!(!conf.contains("snapshot #10"));
+        assert!(conf.contains("subvol=@snapshots/12/snapshot"));
+        assert!(conf.contains("efi_chainload"));
     }
 }

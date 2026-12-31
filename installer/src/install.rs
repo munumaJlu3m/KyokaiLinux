@@ -59,12 +59,12 @@ pub fn generate_limine_conf(meta: &BootMeta) -> String {
     out.push_str(&format!("timeout: {}\n", meta.timeout_secs));
     out.push_str("verbose: no\n");
     out.push_str("remember_last_entry: yes\n");
-    out.push_str("interface_branding: Kyōkai [境界]\n");
-    out.push_str("interface_branding_colour: e8ecf5\n");
-    out.push_str("term_palette: 0a0b10;a83b4a;6fa388;c29b59;7e8ca8;8c7a9b;6f97a3;cfd6e6\n");
-    out.push_str("term_palette_bright: 687086;d25262;85bfa1;d9b372;9aa9c4;a594b5;8eb6c2;e8ecf5\n");
-    out.push_str("term_background: 0a0b10\n");
-    out.push_str("term_foreground: cfd6e6\n");
+    out.push_str("interface_branding: KyokaiLinux\n");
+    out.push_str("interface_branding_colour: e5e5e5\n");
+    out.push_str("term_palette: 000000;cccccc;cccccc;cccccc;666666;aaaaaa;bbbbbb;e5e5e5\n");
+    out.push_str("term_palette_bright: 888888;ffffff;e5e5e5;e5e5e5;999999;cccccc;dddddd;ffffff\n");
+    out.push_str("term_background: 000000\n");
+    out.push_str("term_foreground: e5e5e5\n");
     out.push_str("\n");
     let mut cmdline = format!(
         "root=UUID={} rootflags=subvol=@,{} rw quiet loglevel=3",
@@ -106,7 +106,7 @@ pub fn generate_limine_conf(meta: &BootMeta) -> String {
 
 pub fn generate_os_release() -> String {
     format!(
-        "NAME=\"{}\"\nPRETTY_NAME=\"{}\"\nID={}\nID_LIKE=arch\nBUILD_ID=rolling\nANSI_COLOR=\"38;2;168;59;74\"\nHOME_URL=\"https://github.com/munumaJlu3m/KyokaiLinux\"\nSUPPORT_URL=\"https://github.com/munumaJlu3m/KyokaiLinux/issues\"\nBUG_REPORT_URL=\"https://github.com/munumaJlu3m/KyokaiLinux/issues\"\nLOGO=kyokai\n",
+        "NAME=\"{}\"\nPRETTY_NAME=\"{}\"\nID={}\nID_LIKE=arch\nBUILD_ID=rolling\nANSI_COLOR=\"0;37\"\nHOME_URL=\"https://github.com/munumaJlu3m/KyokaiLinux\"\nSUPPORT_URL=\"https://github.com/munumaJlu3m/KyokaiLinux/issues\"\nBUG_REPORT_URL=\"https://github.com/munumaJlu3m/KyokaiLinux/issues\"\nLOGO=kyokai\n",
         OS_NAME, OS_NAME, OS_ID
     )
 }
@@ -225,15 +225,19 @@ pub fn generate_snapper_config() -> &'static str {
 }
 
 pub fn generate_limine_hook() -> &'static str {
-    "[Trigger]\nOperation = Install\nOperation = Upgrade\nOperation = Remove\nType = Package\nTarget = linux\nTarget = linux-zen\nTarget = linux-lts\nTarget = intel-ucode\nTarget = amd-ucode\nTarget = limine\n\n[Action]\nDescription = Syncing Kyōkai [境界] Limine boot configuration...\nWhen = PostTransaction\nExec = /usr/local/bin/kyokai-ctl limine-sync\n"
+    "[Trigger]\nOperation = Install\nOperation = Upgrade\nOperation = Remove\nType = Package\nTarget = linux\nTarget = linux-zen\nTarget = linux-lts\nTarget = intel-ucode\nTarget = amd-ucode\nTarget = limine\n\n[Action]\nDescription = Syncing KyokaiLinux Limine boot configuration...\nWhen = PostTransaction\nExec = /usr/local/bin/kyokai-ctl limine-sync\n"
 }
 
 pub fn generate_paccache_hook() -> &'static str {
-    "[Trigger]\nOperation = Upgrade\nOperation = Install\nOperation = Remove\nType = Package\nTarget = *\n\n[Action]\nDescription = Pruning pacman cache for Kyōkai [境界]...\nWhen = PostTransaction\nExec = /usr/bin/paccache -rk2\n"
+    "[Trigger]\nOperation = Upgrade\nOperation = Install\nOperation = Remove\nType = Package\nTarget = *\n\n[Action]\nDescription = Pruning pacman cache for KyokaiLinux...\nWhen = PostTransaction\nExec = /usr/bin/paccache -rk2\n"
+}
+
+pub fn generate_earlyoom_config() -> &'static str {
+    "EARLYOOM_ARGS=\"-m 5 -s 10 -r 60 --avoid '(^|/)(init|systemd|Xorg|wayland|Hyprland|sway|niri|sshd)$'\"\n"
 }
 
 pub fn generate_issue() -> &'static str {
-    "   ┌──┬──┐\n \x1b[38;2;126;140;168m──┼──\x1b[38;2;168;59;74m◈\x1b[38;2;126;140;168m──┼──\x1b[0m  \x1b[38;2;232;236;245mKyōkai [境界]\x1b[0m  ::  \\n  ::  \\l\n   └──┴──┘    \x1b[38;2;104;112;134mbtrfs zstd:3 :: limine\x1b[0m\n\n"
+    "KyokaiLinux :: \\n :: \\l\nbtrfs zstd:3 :: limine\n\n"
 }
 
 pub fn generate_greetd_config(session_cmd: &str) -> String {
@@ -388,7 +392,26 @@ pub fn run_install(
         "Prepared root={} boot={} (partuuid={})",
         storage.root_partition, storage.boot_partition, storage.boot_partuuid
     ));
-    progress(0.20, format!("Installing {} packages", pkgs.len()));
+    progress(0.14, "Ranking fastest Arch mirrors".to_string());
+    let mut ranked_mirrorlist = String::new();
+    if dry_run {
+        log("[dry-run] ranking top 5 Arch mirrors and selecting #1 fastest".to_string());
+    } else {
+        let candidates = crate::mirror::collect_candidates();
+        let top = crate::mirror::rank_mirrors(&candidates, 5);
+        if !top.is_empty() {
+            log(format!(
+                "Top mirror: {} ({} ms)",
+                top[0].url, top[0].latency_ms
+            ));
+            ranked_mirrorlist = crate::mirror::render_mirrorlist(&top);
+            let _ = fs::write("/etc/pacman.d/mirrorlist", &ranked_mirrorlist);
+        } else {
+            log("Mirror probe found no faster override; keeping current mirrorlist".to_string());
+        }
+    }
+    check_cancel(&cancel)?;
+    progress(0.22, format!("Installing {} packages", pkgs.len()));
     if dry_run {
         log(format!("[dry-run] pacstrap -K {} {}", MOUNT_ROOT, pkgs.join(" ")));
         std::thread::sleep(std::time::Duration::from_millis(250));
@@ -413,9 +436,9 @@ pub fn run_install(
     let limine_conf = generate_limine_conf(&meta);
     if dry_run {
         log("[dry-run] writing /etc/fstab (btrfs compress=zstd:3)".to_string());
-        log("[dry-run] writing /etc/os-release (Kyōkai [境界])".to_string());
+        log("[dry-run] writing /etc/os-release (KyokaiLinux)".to_string());
         log("[dry-run] writing /etc/fastfetch/config.jsonc & /etc/kyokai/logo.txt".to_string());
-        log("[dry-run] writing /etc/systemd/zram-generator.conf & journald cap".to_string());
+        log("[dry-run] enabling earlyoom, irqbalance, ananicy-cpp, zram, journald cap".to_string());
         log("[dry-run] writing /boot/limine.conf".to_string());
         std::thread::sleep(std::time::Duration::from_millis(200));
     } else {
@@ -435,8 +458,24 @@ pub fn run_install(
         write_target("/etc/os-release", &generate_os_release())?;
         write_target("/etc/lsb-release", &generate_lsb_release())?;
         write_target("/etc/issue", generate_issue())?;
-        write_target("/etc/motd", "Kyōkai [境界] // run kyokai-ctl status for system health\n")?;
+        write_target("/etc/motd", "KyokaiLinux :: run kyokai-ctl status\n")?;
         write_target("/etc/pacman.conf", generate_pacman_conf())?;
+        if !ranked_mirrorlist.is_empty() {
+            write_target("/etc/pacman.d/mirrorlist", &ranked_mirrorlist)?;
+        }
+        write_target(
+            "/etc/kyokai/kyokai-repo.conf",
+            "[kyokai]\nSigLevel = Optional TrustAll\nServer = https://munumajlu3m.github.io/KyokaiLinux/repo/$arch\n",
+        )?;
+        write_target("/etc/default/earlyoom", generate_earlyoom_config())?;
+        write_target(
+            "/etc/systemd/system.conf.d/00-kyokai.conf",
+            "[Manager]\nDefaultTimeoutStopSec=15s\n",
+        )?;
+        write_target(
+            "/etc/systemd/oomd.conf.d/00-kyokai.conf",
+            "[OOM]\nSwapUsedLimit=95%\nDefaultMemoryPressureDurationSec=20s\n",
+        )?;
         write_target("/etc/kyokai/logo.txt", generate_fastfetch_logo())?;
         write_target("/etc/fastfetch/config.jsonc", generate_fastfetch_config())?;
         write_target(
@@ -471,7 +510,7 @@ pub fn run_install(
         )?;
         write_target(
             "/etc/systemd/system/kyokai-btrfs-scrub.service",
-            "[Unit]\nDescription=Kyōkai [境界] Monthly Btrfs Scrub\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/btrfs scrub start -B /\n",
+            "[Unit]\nDescription=KyokaiLinux Monthly Btrfs Scrub\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/btrfs scrub start -B /\n",
         )?;
         write_target(
             "/etc/systemd/system/kyokai-btrfs-scrub.timer",
@@ -479,7 +518,7 @@ pub fn run_install(
         )?;
         write_target(
             "/etc/systemd/system/kyokai-btrfs-balance.service",
-            "[Unit]\nDescription=Kyōkai [境界] Filtered Btrfs Balance\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/btrfs balance start -dusage=50 -musage=50 /\n",
+            "[Unit]\nDescription=KyokaiLinux Filtered Btrfs Balance\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/btrfs balance start -dusage=50 -musage=50 /\n",
         )?;
         write_target(
             "/etc/systemd/system/kyokai-btrfs-balance.timer",
@@ -487,7 +526,7 @@ pub fn run_install(
         )?;
         write_target(
             "/etc/systemd/system/kyokai-cleanup.service",
-            "[Unit]\nDescription=Kyōkai [境界] Weekly Cache and Log Cleanup\n\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/kyokai-ctl clean --auto\n",
+            "[Unit]\nDescription=KyokaiLinux Weekly Cache and Log Cleanup\n\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/kyokai-ctl clean --auto\n",
         )?;
         write_target(
             "/etc/systemd/system/kyokai-cleanup.timer",
@@ -552,6 +591,9 @@ echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/10-wheel\n\
 chmod 440 /etc/sudoers.d/10-wheel\n\
 chmod 755 /usr/local/bin/kyokai-ctl 2>/dev/null || true\n\
 systemctl enable NetworkManager.service\n\
+systemctl enable earlyoom.service\n\
+systemctl enable irqbalance.service\n\
+systemctl enable ananicy-cpp.service\n\
 systemctl enable fstrim.timer\n\
 systemctl enable paccache.timer\n\
 systemctl enable kyokai-btrfs-scrub.timer\n\
@@ -609,7 +651,7 @@ systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.se
         }
     }
     rollback.clear_committed();
-    progress(1.0, "Installation complete — welcome to Kyōkai [境界]".to_string());
+    progress(1.0, "Installation complete — KyokaiLinux".to_string());
     Ok(())
 }
 

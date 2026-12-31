@@ -6,6 +6,6 @@ Type = Package
 Target = *
 
 [Action]
-Description = Pruning pacman cache for Kyōkai [境界]...
+Description = Pruning pacman cache for KyokaiLinux...
 When = PostTransaction
 Exec = /usr/bin/paccache -rk2

@@ -1,5 +1,5 @@
 [Unit]
-Description=Kyōkai [境界] Weekly Cache and Log Cleanup
+Description=KyokaiLinux Weekly Cache and Log Cleanup
 
 [Service]
 Type=oneshot

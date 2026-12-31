@@ -1,5 +1,5 @@
 [Unit]
-Description=Kyōkai [境界] Monthly Btrfs Scrub
+Description=KyokaiLinux Monthly Btrfs Scrub
 
 [Service]
 Type=oneshot

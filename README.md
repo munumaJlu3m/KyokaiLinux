@@ -7,41 +7,44 @@
   Kyōkai [境界]
 ```
 
-# Kyōkai [境界]
+# KyokaiLinux
 
-Minimalist Arch Linux fork. Small ISO, Btrfs with `zstd:3`, Limine bootloader, and a simple console installer that won't wreck your Windows partition.
+Minimalist Arch Linux fork. Small ISO, Btrfs with `zstd:3`, Limine bootloader, and a plain black-and-white console installer that doesn't touch your Windows partition.
 
-English only in the OS itself. Handbook website (5 languages): https://munumajlu3m.github.io/KyokaiLinux/
+Handbook (EN / RU / JA / ES / ZH): https://munumajlu3m.github.io/KyokaiLinux/
 Screenshots: [screens.md](screens.md)
+Telegram: https://t.me/kyokailinux
 
-## What you get
+## English
 
-- **Small live ISO** — netinstall setup with split Wi-Fi/Ethernet firmware and `zstd -19` SquashFS. Packages are pulled fresh during install.
-- **Btrfs `zstd:3` only** — `@`, `@home`, `@log`, `@pkg` (and optional `@snapshots`) mounted with `noatime,compress=zstd:3,space_cache=v2,discard=async`.
-- **Stays clean for years** — `zram` swap (`zstd`, capped at 8 GiB), `journald` capped at `128M`, automatic `paccache -rk2` pacman hook, weekly cleanup timer, monthly `fstrim`, scrub, and filtered balance. Optional Snapper snapshots with a hard cap (`NUMBER_LIMIT=5`).
-- **Limine only** — works on both UEFI and Legacy BIOS. Automatically detects Windows and adds an `efi_chainload` entry for it.
-- **Dual-boot and real rollback** — finds unallocated space next to Windows without touching the Windows ESP. Creates its own 512 MiB FAT32 boot partition inside the free gap. Before writing anything (or launching `cfdisk`), it saves a backup of the partition table. Pressing `Esc` or hitting an error restores the original table in reverse order.
-- **Audio and GPU out of the box** — PipeWire + WirePlumber + `sof-firmware`. Detects your GPU via `lspci` and preselects AMD, Intel, NVIDIA Open, nouveau, hybrid laptop, or VM drivers.
-- **34 environments** — Minimal TTY, KDE, GNOME, COSMIC, Xfce, Cinnamon, MATE, Budgie, LXQt, LXDE, Enlightenment, Deepin, UKUI, Hyprland, Niri, Sway, River, Labwc, Wayfire, Cage, Weston, i3, bspwm, Awesome, Qtile, XMonad, herbstluftwm, Openbox, Fluxbox, IceWM, JWM, FVWM3, pekwm, Window Maker. Filter with `/` or switch categories with `Tab`.
-- **First-boot welcome** — prints links to GitHub, Telegram, Discord, and the Handbook the first time you log into a TTY, terminal, or desktop (`kyokai-ctl welcome` brings it back anytime).
+### What is inside
 
-## Tools
+- Small live ISO built with `zstd -22` SquashFS, split Wi-Fi/Ethernet firmware, and locales/docs/man stripped.
+- Btrfs `zstd:3` only: `@`, `@home`, `@log`, `@pkg` (plus optional `@snapshots`) mounted with `noatime,compress=zstd:3,space_cache=v2,discard=async`.
+- Limine bootloader for both UEFI and Legacy BIOS. Automatically detects Windows and adds an `efi_chainload` entry for it.
+- Snapper rollback straight from the Limine menu: keeps the latest 1-2 snapshots as boot entries (never more than 2).
+- Safe Windows dual-boot: finds unallocated space next to Windows, leaves the Windows ESP alone, creates a separate 512 MiB FAT32 boot partition inside the free gap, and supports `cfdisk`.
+- Real cancel rollback: before changing a disk or opening `cfdisk`, saves a partition table backup to `/tmp/kyokai-rollback/`. Pressing `Esc` or hitting an error restores it in reverse order.
+- Built-in mirror ranker: tests Arch mirrors before `pacstrap` and puts the top 5 fastest (fastest first) in `mirrorlist`.
+- Stays clean and responsive: `zram` (`zstd`, up to 8 GiB), `earlyoom`, `irqbalance`, `ananicy-cpp`, `systemd-oomd` fallback, `journald` capped at `128M`, automatic `paccache -rk2` hook, weekly cleanup, monthly `fstrim`, scrub, and filtered balance, `DefaultTimeoutStopSec=15s`.
+- Audio and GPU out of the box: PipeWire + WirePlumber + `sof-firmware`, `lspci` GPU detection (AMD, Intel, NVIDIA Open, nouveau, hybrid laptops, VMs), `wqy-microhei` bundled so `fastfetch` renders `Kyōkai [境界]` cleanly on desktop terminals.
+- 34 desktop and window manager options in the installer (filter with `/`, switch categories with `Tab`).
+- Minimal centered black-and-white installer in 5 languages (English, Русский, 日本語, Español, 中文). No ASCII art clutter.
+- Own pacman repo package (`repo/PKGBUILD` -> `kyokai-core`) so `kyokai-ctl` and configs update via `pacman -Syu`.
+- First-boot welcome card on TTY/terminal/desktop with links to GitHub, Telegram, Discord, and the Handbook.
 
-`kyokai-ctl` is a small Rust binary included on every install:
+### Commands
 
 ```bash
 kyokai-ctl status
 kyokai-ctl clean
+kyokai-ctl rank-mirrors
 kyokai-ctl snapshot-list
 kyokai-ctl limine-sync
 kyokai-ctl welcome
 ```
 
-`limine-sync` runs automatically through a pacman hook on kernel, microcode, and Limine updates. It keeps your Windows dual-boot entry intact.
-
-## Try it or build it
-
-Test the installer without touching your disk:
+### Build and test
 
 ```bash
 cd installer
@@ -50,41 +53,51 @@ cargo run -- --dry-run
 cargo run -- --plan
 ```
 
-Build the hybrid BIOS/UEFI Limine ISO on Arch Linux (needs `rust`, `cargo`, `arch-install-scripts`, `btrfs-progs`, `dosfstools`, `gptfdisk`, `parted`, `limine`, `squashfs-tools`, `libisoburn`, `mkinitcpio`, `mkinitcpio-archiso`):
+Build ISO (Arch Linux host):
 
 ```bash
 sudo bash scripts/build-iso.sh
 ```
 
-Boot the ISO in QEMU:
+Build custom pacman repo (`out/repo/x86_64`):
+
+```bash
+bash scripts/build-repo.sh
+```
+
+Boot ISO in QEMU:
 
 ```bash
 bash scripts/test-iso-qemu.sh out/kyokai-linux-*.iso uefi
 bash scripts/test-iso-qemu.sh out/kyokai-linux-*.iso bios
 ```
 
-Check repo rules (no comments in code/configs, English-only outside `docs/`):
+Check repo rules:
 
 ```bash
 python3 scripts/verify-rules.py
 ```
 
-## Layout
+---
 
-- `installer/` — Rust + `ratatui` installer (`kyokai-installer`) and `kyokai-ctl`
-- `archiso/` — minimal live ISO config, Limine template, package list
-- `system/` — `os-release`, `fastfetch` config & logo, pacman hooks, timers, `sysctl`
-- `docs/` — GitHub Pages Handbook (EN, RU, JA, ES, ZH) and QEMU screenshots
-- `scripts/` — ISO builder, QEMU runner, rule checker
-- `.github/workflows/build-iso.yml` — CI tests and ISO build
+## Русский
 
-## Community
+### Что внутри
 
-- GitHub: https://github.com/munumaJlu3m/KyokaiLinux
-- Telegram: https://t.me/kyokailinux
-- Handbook: https://munumajlu3m.github.io/KyokaiLinux/
-- Discord: invite link coming soon
+- Небольшой live-ISO: SquashFS со сжатием `zstd -22`, только нужные Wi-Fi/Ethernet прошивки, без лишних локалей, `doc` и `man`.
+- Только Btrfs `zstd:3`: сабвольюмы `@`, `@home`, `@log`, `@pkg` (и опционально `@snapshots`) с флагами `noatime,compress=zstd:3,space_cache=v2,discard=async`.
+- Загрузчик Limine для UEFI и Legacy BIOS. Сам находит Windows и добавляет пункт загрузки `efi_chainload`.
+- Откат прямо из меню Limine: `kyokai-ctl limine-sync` автоматически добавляет последние 1-2 снэпшота Snapper (не больше двух).
+- Безопасный дуалбут с Windows: видит неразмеченное место, не трогает Windows ESP, создаёт отдельный `512 MiB` FAT32 boot-раздел в свободном месте. Есть запуск `cfdisk`.
+- Нормальный откат при отмене: перед любым изменением диска (и перед `cfdisk`) сохраняет бэкап таблицы разделов в `/tmp/kyokai-rollback/`. При нажатии `Esc` или ошибке восстанавливает таблицу обратно.
+- Встроенный подбор зеркал: перед `pacstrap` проверяет зеркала Arch, выбирает 5 самых быстрых и ставит лучшее первым.
+- Оптимизация и защита от зависаний: `zram` (`zstd`, до 8 ГБ), `earlyoom`, `irqbalance`, `ananicy-cpp`, `systemd-oomd`, `journald` до `128M`, хук `paccache -rk2`, еженедельная чистка, ежемесячные `fstrim`, `scrub` и `balance`, таймаут остановки служб `15s`.
+- Звук и драйверы из коробки: PipeWire + WirePlumber + `sof-firmware`, автоопределение видеокарты через `lspci` (AMD, Intel, NVIDIA Open, nouveau, гибридные ноутбуки, VM), шрифт `wqy-microhei` чтобы в `fastfetch` на десктопе не было квадратиков.
+- 34 окружения и WM в установщике (поиск `/`, фильтр категорий `Tab`).
+- Минималистичный чёрно-белый установщик строго по центру, без артов, на 5 языках (English, Русский, 日本語, Español, 中文).
+- Свой маленький pacman-пакет/репозиторий (`repo/PKGBUILD` -> `kyokai-core`), чтобы `kyokai-ctl` обновлялся через `pacman -Syu`.
+- Приветствие при первом входе в TTY, терминал и на рабочий стол со ссылками на GitHub, Telegram, Discord и Handbook.
 
-## License
+### Лицензия / License
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).

@@ -1,8 +1,9 @@
-use crate::catalog::{DESKTOPS, find_desktop};
+use crate::catalog::DESKTOPS;
 use crate::disk::{RollbackStack, build_plan, validate_target};
+use crate::i18n::{UiLang, strings};
 use crate::model::{
-    DesktopCategory, DiskInfo, GpuChoice, InstallConfig, InstallTargetMode, KernelChoice,
-    MIN_ROOT_BYTES, ESP_SIZE_MIB, PlannedAction, SystemProbe,
+    DesktopCategory, DiskInfo, ESP_SIZE_MIB, GpuChoice, InstallConfig, InstallTargetMode,
+    KernelChoice, MIN_ROOT_BYTES, PlannedAction, SystemProbe,
 };
 use crate::probe::suggest_gpu_choice;
 use std::sync::Arc;
@@ -10,53 +11,30 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
-    Welcome,
-    Target,
+    Language,
+    Disk,
     Kernel,
     Gpu,
     Desktop,
-    System,
-    Summary,
+    Account,
+    Confirm,
     Installing,
     Done,
 }
 
 impl Screen {
-    pub const FLOW: [Screen; 7] = [
-        Screen::Welcome,
-        Screen::Target,
-        Screen::Kernel,
-        Screen::Gpu,
-        Screen::Desktop,
-        Screen::System,
-        Screen::Summary,
-    ];
-
-    pub fn index(self) -> usize {
+    pub fn title(self, lang: UiLang) -> &'static str {
+        let s = strings(lang);
         match self {
-            Screen::Welcome => 0,
-            Screen::Target => 1,
-            Screen::Kernel => 2,
-            Screen::Gpu => 3,
-            Screen::Desktop => 4,
-            Screen::System => 5,
-            Screen::Summary => 6,
-            Screen::Installing => 7,
-            Screen::Done => 8,
-        }
-    }
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Screen::Welcome => "NODE LINK",
-            Screen::Target => "DISK & DUAL-BOOT",
-            Screen::Kernel => "KERNEL",
-            Screen::Gpu => "GRAPHICS",
-            Screen::Desktop => "ENVIRONMENT",
-            Screen::System => "IDENTITY & CARE",
-            Screen::Summary => "CONFIRM PLAN",
-            Screen::Installing => "DEPLOYING",
-            Screen::Done => "COMPLETE",
+            Self::Language => s.step_language,
+            Self::Disk => s.step_disk,
+            Self::Kernel => s.step_kernel,
+            Self::Gpu => s.step_gpu,
+            Self::Desktop => s.step_desktop,
+            Self::Account => s.step_account,
+            Self::Confirm => s.step_confirm,
+            Self::Installing => s.step_install,
+            Self::Done => s.step_done,
         }
     }
 }
@@ -72,16 +50,16 @@ pub enum TargetOption {
         windows_esp: Option<String>,
         windows_disk: Option<String>,
     },
-    WipeEntireDisk {
-        disk: DiskInfo,
-    },
-    LaunchCfdisk {
-        disk: DiskInfo,
-    },
     UseCustomPartition {
         disk: DiskInfo,
         root_partition: String,
         efi_partition: Option<String>,
+    },
+    LaunchCfdisk {
+        disk: DiskInfo,
+    },
+    WipeEntireDisk {
+        disk: DiskInfo,
     },
 }
 
@@ -93,16 +71,18 @@ pub enum SystemField {
     Timezone,
     Snapper,
     LimineTimeout,
+    Continue,
 }
 
 impl SystemField {
-    pub const ALL: [SystemField; 6] = [
+    pub const ALL: [SystemField; 7] = [
         Self::Hostname,
         Self::Username,
         Self::Password,
         Self::Timezone,
         Self::Snapper,
         Self::LimineTimeout,
+        Self::Continue,
     ];
 }
 
@@ -123,8 +103,9 @@ pub enum InstallMessage {
 
 pub struct App {
     pub screen: Screen,
+    pub lang: UiLang,
+    pub lang_cursor: usize,
     pub dry_run: bool,
-    pub tick: u64,
     pub probe: SystemProbe,
     pub config: InstallConfig,
     pub target_options: Vec<TargetOption>,
@@ -151,7 +132,6 @@ pub struct App {
     pub should_quit: bool,
     pub launch_cfdisk_disk: Option<String>,
     pub start_install_requested: bool,
-    pub recovered_notice: Option<String>,
 }
 
 impl App {
@@ -177,16 +157,11 @@ impl App {
             .iter()
             .position(|o| matches!(o, TargetOption::UseFreeSpace { .. }))
             .unwrap_or(0);
-        let recovered_notice = RollbackStack::load_from_disk().map(|s| {
-            format!(
-                "Found {} pending rollback action(s) from a previous run. Press R on Welcome or run --recover.",
-                s.len()
-            )
-        });
         Self {
-            screen: Screen::Welcome,
+            screen: Screen::Language,
+            lang: UiLang::En,
+            lang_cursor: 0,
             dry_run,
-            tick: 0,
             probe,
             config,
             target_options,
@@ -213,7 +188,6 @@ impl App {
             should_quit: false,
             launch_cfdisk_disk: None,
             start_install_requested: false,
-            recovered_notice,
         }
     }
 
@@ -245,7 +219,6 @@ impl App {
                     true
                 } else {
                     d.name.to_lowercase().contains(&q)
-                        || d.summary.to_lowercase().contains(&q)
                         || d.category.label().to_lowercase().contains(&q)
                 }
             })
@@ -290,7 +263,7 @@ impl App {
     pub fn validate_system_fields(&self) -> Result<(), String> {
         let h = self.config.hostname.trim();
         if h.is_empty() || !h.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-            return Err("Hostname must contain only ASCII letters, digits, or hyphens".to_string());
+            return Err("Hostname: ASCII letters, digits, hyphens only".to_string());
         }
         let u = self.config.username.trim();
         if u.is_empty()
@@ -298,10 +271,7 @@ impl App {
                 .chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
         {
-            return Err(
-                "Username must use lowercase ASCII letters, digits, underscore, or hyphen"
-                    .to_string(),
-            );
+            return Err("Username: lowercase ASCII, digits, _ or - only".to_string());
         }
         if self.config.password.len() < 4 {
             return Err("Password must be at least 4 characters".to_string());
@@ -312,16 +282,16 @@ impl App {
     pub fn request_cancel_install(&mut self) {
         self.cancel_flag.store(true, Ordering::SeqCst);
         self.install_cancelled = true;
-        self.install_stage = "Cancelling and rolling back disk changes...".to_string();
-    }
-
-    pub fn current_desktop_name(&self) -> &'static str {
-        find_desktop(&self.config.desktop_id).name
     }
 
     pub fn move_up(&mut self) {
         match self.screen {
-            Screen::Target => {
+            Screen::Language => {
+                if self.lang_cursor > 0 {
+                    self.lang_cursor -= 1;
+                }
+            }
+            Screen::Disk => {
                 if self.target_cursor > 0 {
                     self.target_cursor -= 1;
                 }
@@ -341,7 +311,7 @@ impl App {
                     self.desktop_cursor -= 1;
                 }
             }
-            Screen::System => {
+            Screen::Account => {
                 if self.system_cursor > 0 {
                     self.system_cursor -= 1;
                 }
@@ -352,7 +322,12 @@ impl App {
 
     pub fn move_down(&mut self) {
         match self.screen {
-            Screen::Target => {
+            Screen::Language => {
+                if self.lang_cursor + 1 < UiLang::ALL.len() {
+                    self.lang_cursor += 1;
+                }
+            }
+            Screen::Disk => {
                 if self.target_cursor + 1 < self.target_options.len() {
                     self.target_cursor += 1;
                 }
@@ -373,7 +348,7 @@ impl App {
                     self.desktop_cursor += 1;
                 }
             }
-            Screen::System => {
+            Screen::Account => {
                 if self.system_cursor + 1 < SystemField::ALL.len() {
                     self.system_cursor += 1;
                 }
@@ -386,19 +361,19 @@ impl App {
         self.editing_text = false;
         self.editing_filter = false;
         match self.screen {
-            Screen::Welcome => {
+            Screen::Language => {
                 if !self.rollback.is_empty() {
                     self.modal = Some(Modal::ConfirmQuitRollback);
                 } else {
                     self.should_quit = true;
                 }
             }
-            Screen::Target => self.screen = Screen::Welcome,
-            Screen::Kernel => self.screen = Screen::Target,
+            Screen::Disk => self.screen = Screen::Language,
+            Screen::Kernel => self.screen = Screen::Disk,
             Screen::Gpu => self.screen = Screen::Kernel,
             Screen::Desktop => self.screen = Screen::Gpu,
-            Screen::System => self.screen = Screen::Desktop,
-            Screen::Summary => self.screen = Screen::System,
+            Screen::Account => self.screen = Screen::Desktop,
+            Screen::Confirm => self.screen = Screen::Account,
             Screen::Installing => self.modal = Some(Modal::ConfirmCancelInstall),
             Screen::Done => self.should_quit = true,
         }
@@ -406,8 +381,11 @@ impl App {
 
     pub fn advance(&mut self) {
         match self.screen {
-            Screen::Welcome => self.screen = Screen::Target,
-            Screen::Target => {
+            Screen::Language => {
+                self.lang = UiLang::ALL[self.lang_cursor];
+                self.screen = Screen::Disk;
+            }
+            Screen::Disk => {
                 if let Err(e) = self.apply_current_target() {
                     self.modal = Some(Modal::ErrorBanner(e));
                 }
@@ -428,17 +406,17 @@ impl App {
                     self.config.desktop_id = DESKTOPS[idx].id.to_string();
                 }
                 self.refresh_plan();
-                self.screen = Screen::System;
+                self.screen = Screen::Account;
             }
-            Screen::System => {
+            Screen::Account => {
                 if let Err(e) = self.validate_system_fields() {
                     self.modal = Some(Modal::ErrorBanner(e));
                 } else {
                     self.refresh_plan();
-                    self.screen = Screen::Summary;
+                    self.screen = Screen::Confirm;
                 }
             }
-            Screen::Summary => {
+            Screen::Confirm => {
                 self.cancel_flag.store(false, Ordering::SeqCst);
                 self.install_logs.clear();
                 self.install_progress = 0.0;
@@ -463,7 +441,11 @@ pub fn build_target_options(probe: &SystemProbe) -> Vec<TargetOption> {
             .as_ref()
             .and_then(|w| w.esp_partition.clone());
         let win_disk = disk.windows.as_ref().map(|w| w.disk_path.clone());
-        let existing_esp = disk.partitions.iter().find(|p| p.is_esp).map(|p| p.path.clone());
+        let existing_esp = disk
+            .partitions
+            .iter()
+            .find(|p| p.is_esp)
+            .map(|p| p.path.clone());
         for region in &disk.free_regions {
             if region.size_bytes >= min_needed {
                 opts.push(TargetOption::UseFreeSpace {

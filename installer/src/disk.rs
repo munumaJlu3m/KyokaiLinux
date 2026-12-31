@@ -45,10 +45,6 @@ impl RollbackStack {
         self.actions.is_empty()
     }
 
-    pub fn len(&self) -> usize {
-        self.actions.len()
-    }
-
     pub fn actions(&self) -> &[RollbackAction] {
         &self.actions
     }
@@ -332,19 +328,24 @@ pub fn build_plan(config: &InstallConfig) -> Vec<PlannedAction> {
         destructive: false,
     });
     actions.push(PlannedAction {
+        stage: "Mirrors",
+        detail: "Probe Arch mirrors and pick top 5 fastest (using #1 fastest for pacstrap)".to_string(),
+        destructive: false,
+    });
+    actions.push(PlannedAction {
         stage: "Anti-Bloat",
         detail: if config.enable_snapper {
-            "Configure zram, journald cap, paccache hook, btrfs scrub/balance timers, Snapper (limit 5)"
+            "zram, earlyoom, irqbalance, ananicy-cpp, journald 128M, paccache, btrfs timers, Snapper (1-2 Limine entries)"
                 .to_string()
         } else {
-            "Configure zram, journald cap, paccache hook, btrfs scrub/balance timers".to_string()
+            "zram, earlyoom, irqbalance, ananicy-cpp, journald 128M, paccache, btrfs timers".to_string()
         },
         destructive: false,
     });
     actions.push(PlannedAction {
         stage: "Limine Boot",
         detail: format!(
-            "Install Limine for {} with Kyōkai [境界] entry (timeout {}s)",
+            "Install Limine for {} with KyokaiLinux entry (timeout {}s)",
             config.firmware.label(),
             config.limine_timeout
         ),

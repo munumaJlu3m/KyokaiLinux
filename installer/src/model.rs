@@ -1,9 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-pub const OS_NAME: &str = "Kyōkai [境界]";
+pub const OS_NAME: &str = "KyokaiLinux";
 pub const OS_ID: &str = "kyokai";
-pub const OS_TAGLINE: &str = "minimalist arch fork // btrfs zstd:3 // limine";
 pub const MIN_ROOT_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 pub const ESP_SIZE_MIB: u64 = 512;
 pub const BIOS_BOOT_MIB: u64 = 4;
@@ -294,7 +293,7 @@ impl InstallTargetMode {
                 disk_path,
                 size_bytes,
             } => format!(
-                "Erase entire disk {} ({}) and install Kyōkai [境界]",
+                "Erase entire disk {} ({}) and install KyokaiLinux",
                 disk_path,
                 format_bytes(*size_bytes)
             ),

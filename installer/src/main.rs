@@ -1,8 +1,9 @@
-mod art;
 mod catalog;
 mod cfdisk;
 mod disk;
+mod i18n;
 mod install;
+mod mirror;
 mod model;
 mod probe;
 mod state;
@@ -21,6 +22,7 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use std::env;
 use std::io;
+use std::process::Command;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
@@ -31,26 +33,27 @@ use crate::model::{DesktopCategory, InstallTargetMode, OS_NAME};
 use crate::probe::probe_system;
 use crate::state::{App, InstallMessage, Modal, Screen, SystemField};
 
-fn apply_linux_vt_palette() {
+fn apply_linux_vt_monochrome() {
     if env::var("TERM").as_deref() == Ok("linux") {
+        let _ = Command::new("setfont").arg("latarcyrheb-sun16").status();
         use std::io::Write;
         let seq = concat!(
-            "\x1b]P00a0b10",
-            "\x1b]P1a83b4a",
-            "\x1b]P26fa388",
-            "\x1b]P3c29b59",
-            "\x1b]P42e3444",
-            "\x1b]P58c7a9b",
-            "\x1b]P67e8ca8",
-            "\x1b]P7cfd6e6",
-            "\x1b]P8687086",
-            "\x1b]P9d25262",
-            "\x1b]PA85bfa1",
-            "\x1b]PBd9b372",
-            "\x1b]PC4a526a",
-            "\x1b]PDa594b5",
-            "\x1b]PE9aa9c4",
-            "\x1b]PFe8ecf5"
+            "\x1b]P0000000",
+            "\x1b]P1cccccc",
+            "\x1b]P2cccccc",
+            "\x1b]P3cccccc",
+            "\x1b]P4666666",
+            "\x1b]P5aaaaaa",
+            "\x1b]P6bbbbbb",
+            "\x1b]P7e5e5e5",
+            "\x1b]P8888888",
+            "\x1b]P9ffffff",
+            "\x1b]PAe5e5e5",
+            "\x1b]PBe5e5e5",
+            "\x1b]PC999999",
+            "\x1b]PDcccccc",
+            "\x1b]PEdddddd",
+            "\x1b]PFffffff"
         );
         let mut out = io::stdout();
         let _ = out.write_all(seq.as_bytes());
@@ -127,8 +130,7 @@ fn handle_modal_key(app: &mut App, code: KeyCode) {
         },
         Modal::ConfirmQuitRollback => match code {
             KeyCode::Char('y') | KeyCode::Char('Y') => {
-                let mut logs = Vec::new();
-                let mut sink = |msg: String| logs.push(msg);
+                let mut sink = |_msg: String| {};
                 app.rollback.rollback_all(app.dry_run, &mut sink);
                 app.modal = None;
                 app.should_quit = true;
@@ -194,7 +196,7 @@ fn handle_key(app: &mut App, code: KeyCode, mods: KeyModifiers) {
         }
         return;
     }
-    if app.screen == Screen::System && app.editing_text {
+    if app.screen == Screen::Account && app.editing_text {
         let field = SystemField::ALL[app.system_cursor];
         let target = match field {
             SystemField::Hostname => &mut app.config.hostname,
@@ -225,25 +227,11 @@ fn handle_key(app: &mut App, code: KeyCode, mods: KeyModifiers) {
         KeyCode::Up | KeyCode::Char('k') => app.move_up(),
         KeyCode::Down | KeyCode::Char('j') => app.move_down(),
         KeyCode::Esc => app.go_back(),
-        KeyCode::Char('q') if app.screen == Screen::Welcome || app.screen == Screen::Done => {
+        KeyCode::Char('q') if app.screen == Screen::Language || app.screen == Screen::Done => {
             app.go_back();
         }
-        KeyCode::Char('r') if app.screen == Screen::Target => {
+        KeyCode::Char('r') if app.screen == Screen::Disk => {
             app.refresh_probe(probe_system());
-        }
-        KeyCode::Char('R') if app.screen == Screen::Welcome => {
-            if let Some(mut stack) = RollbackStack::load_from_disk() {
-                let mut sink = |_msg: String| {};
-                let errs = stack.rollback_all(app.dry_run, &mut sink);
-                app.recovered_notice = None;
-                app.modal = Some(Modal::Notice(if errs.is_empty() {
-                    "Recovered previous backup and rolled back cleanly.".to_string()
-                } else {
-                    format!("Recovery finished with warnings: {}", errs.join("; "))
-                }));
-            } else {
-                app.modal = Some(Modal::Notice("No pending rollback journal found.".to_string()));
-            }
         }
         KeyCode::Char('/') if app.screen == Screen::Desktop => {
             app.editing_filter = true;
@@ -252,7 +240,7 @@ fn handle_key(app: &mut App, code: KeyCode, mods: KeyModifiers) {
             app.desktop_category_filter = cycle_category(app.desktop_category_filter);
             app.desktop_cursor = 0;
         }
-        KeyCode::Left if app.screen == Screen::System => {
+        KeyCode::Left if app.screen == Screen::Account => {
             match SystemField::ALL[app.system_cursor] {
                 SystemField::Timezone => adjust_timezone(app, false),
                 SystemField::Snapper => app.config.enable_snapper = !app.config.enable_snapper,
@@ -262,7 +250,7 @@ fn handle_key(app: &mut App, code: KeyCode, mods: KeyModifiers) {
                 _ => {}
             }
         }
-        KeyCode::Right if app.screen == Screen::System => {
+        KeyCode::Right if app.screen == Screen::Account => {
             match SystemField::ALL[app.system_cursor] {
                 SystemField::Timezone => adjust_timezone(app, true),
                 SystemField::Snapper => app.config.enable_snapper = !app.config.enable_snapper,
@@ -272,13 +260,13 @@ fn handle_key(app: &mut App, code: KeyCode, mods: KeyModifiers) {
                 _ => {}
             }
         }
-        KeyCode::Char(' ') if app.screen == Screen::System => {
+        KeyCode::Char(' ') if app.screen == Screen::Account => {
             if SystemField::ALL[app.system_cursor] == SystemField::Snapper {
                 app.config.enable_snapper = !app.config.enable_snapper;
             }
         }
         KeyCode::Enter => {
-            if app.screen == Screen::System {
+            if app.screen == Screen::Account {
                 match SystemField::ALL[app.system_cursor] {
                     SystemField::Hostname | SystemField::Username | SystemField::Password => {
                         app.editing_text = true;
@@ -286,7 +274,10 @@ fn handle_key(app: &mut App, code: KeyCode, mods: KeyModifiers) {
                     SystemField::Snapper => {
                         app.config.enable_snapper = !app.config.enable_snapper;
                     }
-                    SystemField::Timezone | SystemField::LimineTimeout => app.advance(),
+                    SystemField::Timezone | SystemField::LimineTimeout => {
+                        app.move_down();
+                    }
+                    SystemField::Continue => app.advance(),
                 }
             } else {
                 app.advance();
@@ -322,31 +313,19 @@ fn spawn_installer(app: &mut App) -> Receiver<InstallMessage> {
             &mut on_log,
         );
         if result.is_err() && !rollback.is_empty() {
-            let _ = tx.send(InstallMessage::Log(
-                "Rolling back all uncommitted disk changes...".to_string(),
-            ));
+            let _ = tx.send(InstallMessage::Log("Rolling back disk changes...".to_string()));
             let tx_rb = tx.clone();
             let mut rb_log = |line: String| {
                 let _ = tx_rb.send(InstallMessage::Log(line));
             };
-            let errs = rollback.rollback_all(dry_run, &mut rb_log);
-            if !errs.is_empty() {
-                let _ = tx.send(InstallMessage::Log(format!(
-                    "Rollback completed with {} warning(s)",
-                    errs.len()
-                )));
-            } else {
-                let _ = tx.send(InstallMessage::Log(
-                    "Rollback completed cleanly.".to_string(),
-                ));
-            }
+            let _ = rollback.rollback_all(dry_run, &mut rb_log);
         }
         let _ = tx.send(InstallMessage::Finished(result));
     });
     rx
 }
 
-fn print_plan_cli(dry_run: bool) {
+fn print_plan_cli() {
     let probe = probe_system();
     let mut cfg = crate::model::InstallConfig::default();
     cfg.firmware = probe.firmware;
@@ -357,7 +336,7 @@ fn print_plan_cli(dry_run: bool) {
             size_bytes: d.size_bytes,
         });
     }
-    println!("{} — dry-run plan ({})", OS_NAME, if dry_run { "preview" } else { "probe" });
+    println!("{} — plan preview", OS_NAME);
     println!("Firmware : {}", probe.firmware.label());
     println!("CPU      : {}", probe.cpu_vendor);
     println!("RAM      : {} MiB", probe.total_ram_mib);
@@ -368,7 +347,7 @@ fn print_plan_cli(dry_run: bool) {
         println!(
             "{}. [{}] {} — {}",
             i + 1,
-            if step.destructive { "DESTRUCTIVE" } else { "SAFE" },
+            if step.destructive { "ERASE" } else { "SAFE" },
             step.stage,
             step.detail
         );
@@ -378,7 +357,6 @@ fn print_plan_cli(dry_run: bool) {
 fn run_recover_cli() -> io::Result<()> {
     match RollbackStack::load_from_disk() {
         Some(mut stack) => {
-            println!("Found {} pending rollback action(s).", stack.len());
             let mut log = |m: String| println!("{}", m);
             let errs = stack.rollback_all(false, &mut log);
             if errs.is_empty() {
@@ -395,11 +373,11 @@ fn run_recover_cli() -> io::Result<()> {
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version" || a == "-V") {
-        println!("{} installer 0.1.0", OS_NAME);
+        println!("{} installer 0.2.0", OS_NAME);
         return Ok(());
     }
     if args.iter().any(|a| a == "--plan") {
-        print_plan_cli(true);
+        print_plan_cli();
         return Ok(());
     }
     if args.iter().any(|a| a == "--recover") {
@@ -409,8 +387,8 @@ fn main() -> io::Result<()> {
     install_panic_hook();
     let probe = probe_system();
     let mut app = App::new(probe, dry_run);
+    apply_linux_vt_monochrome();
     enable_raw_mode()?;
-    apply_linux_vt_palette();
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
     let backend = CrosstermBackend::new(stdout);
@@ -418,7 +396,6 @@ fn main() -> io::Result<()> {
     let mut install_rx: Option<Receiver<InstallMessage>> = None;
     let res = (|| -> io::Result<()> {
         loop {
-            app.tick = app.tick.wrapping_add(1);
             if app.start_install_requested {
                 app.start_install_requested = false;
                 install_rx = Some(spawn_installer(&mut app));
@@ -470,7 +447,7 @@ fn main() -> io::Result<()> {
                 );
                 if app.dry_run {
                     app.modal = Some(Modal::Notice(format!(
-                        "Dry-run: cfdisk on {} skipped (partition table backup simulated).",
+                        "Dry-run: cfdisk on {} skipped.",
                         disk_path
                     )));
                 } else {
@@ -481,7 +458,7 @@ fn main() -> io::Result<()> {
                 }
             }
             terminal.draw(|f| ui::draw(f, &app))?;
-            if event::poll(Duration::from_millis(90))? {
+            if event::poll(Duration::from_millis(80))? {
                 if let Event::Key(key) = event::read()? {
                     if key.kind == KeyEventKind::Press {
                         handle_key(&mut app, key.code, key.modifiers);

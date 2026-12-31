@@ -12,7 +12,7 @@ const HANDBOOK = {
         id: "overview",
         title: "Philosophy",
         paragraphs: [
-          "Kyōkai [境界] means boundary or threshold. The idea is simple: give you a clean Arch system with sensible defaults, cut out the bloat, and automate the boring maintenance so it does not rot after a year of updates.",
+          "KyokaiLinux means boundary or threshold. The idea is simple: give you a clean Arch system with sensible defaults, cut out the bloat, and automate the boring maintenance so it does not rot after a year of updates.",
           "The live system and installed OS stay strictly English-only (en_US.UTF-8) with no extra locale baggage. You pick your disk, kernel, GPU stack, environment, and user. That is it."
         ]
       },
@@ -54,7 +54,7 @@ const HANDBOOK = {
         id: "limine",
         title: "Limine Bootloader",
         paragraphs: [
-          "Kyōkai [境界] ships Limine only for both UEFI and Legacy BIOS. Its config lives on the 512 MiB FAT32 boot partition at /boot/limine.conf.",
+          "KyokaiLinux ships Limine only for both UEFI and Legacy BIOS. Its config lives on the 512 MiB FAT32 boot partition at /boot/limine.conf.",
           "Whenever a kernel, microcode package, or Limine itself updates, a pacman hook calls kyokai-ctl limine-sync to rebuild /boot/limine.conf from /etc/kyokai/boot.json without losing your Windows entry."
         ]
       },
@@ -102,7 +102,7 @@ const HANDBOOK = {
         id: "overview",
         title: "Философия",
         paragraphs: [
-          "Kyōkai [境界] переводится как «граница» или «рубеж». Идея простая: чистый Arch Linux без мусора, с вменяемыми настройками из коробки и автоматическим обслуживанием, чтобы система не разрасталась спустя годы обновлений.",
+          "KyokaiLinux переводится как «граница» или «рубеж». Идея простая: чистый Arch Linux без мусора, с вменяемыми настройками из коробки и автоматическим обслуживанием, чтобы система не разрасталась спустя годы обновлений.",
           "Сама ОС строго на английском языке (en_US.UTF-8) без лишних локалей. Во время установки выбираешь только диск, ядро, драйвер видеокарты, окружение и пользователя."
         ]
       },
@@ -192,7 +192,7 @@ const HANDBOOK = {
         id: "overview",
         title: "理念",
         paragraphs: [
-          "Kyōkai [境界] はシンプルで安定した Arch Linux 環境を目指しています。不要な構成を省き、定期的なメンテナンスを自動化することで長期運用でも軽さを保ちます。",
+          "KyokaiLinux はシンプルで安定した Arch Linux 環境を目指しています。不要な構成を省き、定期的なメンテナンスを自動化することで長期運用でも軽さを保ちます。",
           "OS 本体は en_US.UTF-8 のみです。インストール時に選ぶのはディスク、カーネル、GPU ドライバ、デスクトップ環境、ユーザーだけです。"
         ]
       },
@@ -282,7 +282,7 @@ const HANDBOOK = {
         id: "overview",
         title: "Filosofía",
         paragraphs: [
-          "Kyōkai [境界] significa límite o frontera. La meta es sencilla: un Arch Linux limpio, sin relleno y con mantenimiento automático para que no se llene de basura con el tiempo.",
+          "KyokaiLinux significa límite o frontera. La meta es sencilla: un Arch Linux limpio, sin relleno y con mantenimiento automático para que no se llene de basura con el tiempo.",
           "El sistema operativo es solo en inglés (en_US.UTF-8). Durante la instalación solo eliges disco, kernel, drivers de GPU, entorno y usuario."
         ]
       },
@@ -372,7 +372,7 @@ const HANDBOOK = {
         id: "overview",
         title: "理念",
         paragraphs: [
-          "Kyōkai [境界] 意为边界。目标很简单：去掉冗余，提供可靠的默认设置和自动维护，让系统使用多年依然轻快。",
+          "KyokaiLinux 意为边界。目标很简单：去掉冗余，提供可靠的默认设置和自动维护，让系统使用多年依然轻快。",
           "系统本身仅保留英文环境 (en_US.UTF-8)。安装过程只需选择磁盘、内核、显卡驱动、桌面环境和用户。"
         ]
       },

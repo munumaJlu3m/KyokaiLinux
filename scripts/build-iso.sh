@@ -26,7 +26,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "Building Kyōkai [境界] installer binaries..."
+echo "Building KyokaiLinux installer binaries..."
 if [ -n "${SUDO_USER:-}" ]; then
     su - "$SUDO_USER" -c "cd '$REPO_ROOT/installer' && cargo build --release"
 else
@@ -41,7 +41,7 @@ mapfile -t PKGS < <(grep -v '^[[:space:]]*$' "$REPO_ROOT/archiso/packages.x86_64
 echo "Bootstrapping minimal live rootfs (${#PKGS[@]} packages)..."
 pacstrap -C "$REPO_ROOT/archiso/pacman.conf" -c -G -M "$WORK_DIR/airootfs" "${PKGS[@]}"
 
-echo "Copying Kyōkai [境界] live configuration and binaries..."
+echo "Copying KyokaiLinux live configuration and binaries..."
 cp -a "$REPO_ROOT/archiso/airootfs/." "$WORK_DIR/airootfs/"
 cp "$REPO_ROOT/installer/target/release/kyokai-installer" "$WORK_DIR/airootfs/usr/local/bin/kyokai-installer"
 cp "$REPO_ROOT/installer/target/release/kyokai-ctl" "$WORK_DIR/airootfs/usr/local/bin/kyokai-ctl"
@@ -61,10 +61,24 @@ umount -R "$WORK_DIR/airootfs"
 cp "$WORK_DIR/airootfs/boot/vmlinuz-linux" "$WORK_DIR/iso/kyokai/boot/x86_64/vmlinuz-linux"
 cp "$WORK_DIR/airootfs/boot/initramfs-linux.img" "$WORK_DIR/iso/kyokai/boot/x86_64/initramfs-linux.img"
 
-rm -rf "$WORK_DIR/airootfs/usr/share/doc"/* "$WORK_DIR/airootfs/usr/share/man"/* "$WORK_DIR/airootfs/usr/share/info"/* "$WORK_DIR/airootfs/var/cache/pacman/pkg"/*
+echo "Trimming live rootfs locales, docs, headers, and static libs..."
+rm -rf "$WORK_DIR/airootfs/usr/share/doc"/* \
+       "$WORK_DIR/airootfs/usr/share/man"/* \
+       "$WORK_DIR/airootfs/usr/share/info"/* \
+       "$WORK_DIR/airootfs/usr/share/gtk-doc"/* \
+       "$WORK_DIR/airootfs/usr/include"/* \
+       "$WORK_DIR/airootfs/var/cache/pacman/pkg"/* \
+       "$WORK_DIR/airootfs/boot/initramfs-linux.img" \
+       "$WORK_DIR/airootfs/boot/initramfs-linux-fallback.img" \
+       "$WORK_DIR/airootfs/boot/vmlinuz-linux"
+find "$WORK_DIR/airootfs/usr/share/locale" -mindepth 1 -maxdepth 1 ! -name 'en_US*' ! -name 'locale.alias' -exec rm -rf {} + 2>/dev/null || true
+find "$WORK_DIR/airootfs/usr/share/i18n/charmaps" -type f ! -name 'UTF-8.gz' -delete 2>/dev/null || true
+find "$WORK_DIR/airootfs/usr/share/i18n/locales" -type f ! -name 'en_US' ! -name 'C' ! -name 'POSIX' ! -name 'i18n*' ! -name 'translit*' ! -name 'iso14651*' -delete 2>/dev/null || true
+find "$WORK_DIR/airootfs/usr/lib" -name '*.a' -delete 2>/dev/null || true
+find "$WORK_DIR/airootfs" -type d -name '__pycache__' -exec rm -rf {} + 2>/dev/null || true
 
-echo "Compressing airootfs.sfs with zstd level 19..."
-mksquashfs "$WORK_DIR/airootfs" "$WORK_DIR/iso/kyokai/x86_64/airootfs.sfs" -comp zstd -Xcompression-level 19 -b 1M -noappend
+echo "Compressing airootfs.sfs with zstd level 22..."
+mksquashfs "$WORK_DIR/airootfs" "$WORK_DIR/iso/kyokai/x86_64/airootfs.sfs" -comp zstd -Xcompression-level 22 -b 1M -noappend
 sha512sum "$WORK_DIR/iso/kyokai/x86_64/airootfs.sfs" > "$WORK_DIR/iso/kyokai/x86_64/airootfs.sha512"
 
 echo "Installing Limine BIOS + UEFI boot files into ISO..."

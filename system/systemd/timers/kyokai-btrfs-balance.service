@@ -1,5 +1,5 @@
 [Unit]
-Description=Kyōkai [境界] Filtered Btrfs Balance
+Description=KyokaiLinux Filtered Btrfs Balance
 
 [Service]
 Type=oneshot
