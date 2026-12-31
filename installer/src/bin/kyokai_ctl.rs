@@ -4,7 +4,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::thread;
-use std::time::Instant;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct BootMeta {
@@ -34,15 +33,17 @@ const DISCORD_INFO: &str = "https://github.com/munumaJlu3m/KyokaiLinux#community
 const MAX_LIMINE_SNAPSHOTS: usize = 2;
 
 const DEFAULT_MIRRORS: &[&str] = &[
+    "https://mirror.yandex.ru/archlinux/$repo/os/$arch",
     "https://geo.mirror.pkgbuild.com/$repo/os/$arch",
     "https://fastly.mirror.pkgbuild.com/$repo/os/$arch",
+    "https://mirrors.edge.kernel.org/archlinux/$repo/os/$arch",
     "https://mirror.rackspace.com/archlinux/$repo/os/$arch",
-    "https://mirrors.kernel.org/archlinux/$repo/os/$arch",
     "https://mirror.pkgbuild.com/$repo/os/$arch",
     "https://mirror.leaseweb.net/archlinux/$repo/os/$arch",
+    "https://mirror.nl.leaseweb.net/archlinux/$repo/os/$arch",
+    "https://mirror.de.leaseweb.net/archlinux/$repo/os/$arch",
     "https://europe.mirror.pkgbuild.com/$repo/os/$arch",
     "https://asia.mirror.pkgbuild.com/$repo/os/$arch",
-    "https://mirror.yandex.ru/archlinux/$repo/os/$arch",
     "https://mirrors.ustc.edu.cn/archlinux/$repo/os/$arch",
 ];
 
@@ -247,8 +248,41 @@ fn cmd_limine_sync() -> Result<(), String> {
     Ok(())
 }
 
+fn format_speed(bps: u64) -> String {
+    const MIB: f64 = 1024.0 * 1024.0;
+    const KIB: f64 = 1024.0;
+    let b = bps as f64;
+    if b >= MIB {
+        format!("{:.1} MB/s", b / MIB)
+    } else if b >= KIB {
+        format!("{:.0} KB/s", b / KIB)
+    } else {
+        format!("{} B/s", bps)
+    }
+}
+
+fn parse_curl_speed(output: &str) -> Option<u64> {
+    let mut parts = output.split_whitespace();
+    let code = parts.next()?;
+    let speed_str = parts.next()?;
+    if code != "200" && code != "206" {
+        return None;
+    }
+    let speed = speed_str.parse::<f64>().ok()?;
+    if speed <= 0.0 {
+        return None;
+    }
+    Some(speed as u64)
+}
+
 fn cmd_rank_mirrors() -> Result<(), String> {
     let mut candidates = Vec::new();
+    for m in DEFAULT_MIRRORS {
+        let s = (*m).to_string();
+        if !candidates.contains(&s) {
+            candidates.push(s);
+        }
+    }
     if let Ok(raw) = fs::read_to_string("/etc/pacman.d/mirrorlist") {
         for line in raw.lines() {
             if let Some(rest) = line.trim().strip_prefix("Server") {
@@ -261,43 +295,31 @@ fn cmd_rank_mirrors() -> Result<(), String> {
             }
         }
     }
-    for m in DEFAULT_MIRRORS {
-        let s = (*m).to_string();
-        if !candidates.contains(&s) {
-            candidates.push(s);
-        }
-    }
     candidates.truncate(20);
     let handles: Vec<_> = candidates
         .into_iter()
         .map(|m| {
             thread::spawn(move || {
-                let url = m.replace("$repo", "core").replace("$arch", "x86_64") + "/core.db";
-                let start = Instant::now();
+                let url = m.replace("$repo", "extra").replace("$arch", "x86_64") + "/extra.db";
                 let out = Command::new("curl")
                     .args([
-                        "-sIL",
+                        "-sL",
+                        "-r",
+                        "0-2097151",
                         "--max-time",
-                        "3",
+                        "4",
                         "--connect-timeout",
                         "2",
                         "-o",
                         "/dev/null",
                         "-w",
-                        "%{http_code}",
+                        "%{http_code} %{speed_download}",
                         &url,
                     ])
                     .output()
                     .ok()?;
-                if !out.status.success() {
-                    return None;
-                }
-                let code = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                if code == "200" || code == "301" || code == "302" {
-                    Some((start.elapsed().as_millis(), m))
-                } else {
-                    None
-                }
+                let speed = parse_curl_speed(&String::from_utf8_lossy(&out.stdout))?;
+                Some((speed, m))
             })
         })
         .collect();
@@ -310,11 +332,11 @@ fn cmd_rank_mirrors() -> Result<(), String> {
     if ranked.is_empty() {
         return Err("No reachable mirrors found".to_string());
     }
-    ranked.sort_by_key(|(ms, _)| *ms);
+    ranked.sort_by(|a, b| b.0.cmp(&a.0));
     ranked.truncate(5);
     let mut out = String::new();
-    for (ms, url) in &ranked {
-        println!("  {} ms :: {}", ms, url);
+    for (bps, url) in &ranked {
+        println!("  {} :: {}", format_speed(*bps), url);
         out.push_str(&format!("Server = {}\n", url));
     }
     fs::write("/etc/pacman.d/mirrorlist", out)

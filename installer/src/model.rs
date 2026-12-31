@@ -27,16 +27,23 @@ pub enum KernelChoice {
     Linux,
     LinuxZen,
     LinuxLts,
+    LinuxCachyos,
 }
 
 impl KernelChoice {
-    pub const ALL: [KernelChoice; 3] = [Self::Linux, Self::LinuxZen, Self::LinuxLts];
+    pub const ALL: [KernelChoice; 4] = [
+        Self::Linux,
+        Self::LinuxZen,
+        Self::LinuxLts,
+        Self::LinuxCachyos,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Linux => "linux",
             Self::LinuxZen => "linux-zen",
             Self::LinuxLts => "linux-lts",
+            Self::LinuxCachyos => "linux-cachyos",
         }
     }
 
@@ -49,6 +56,7 @@ impl KernelChoice {
             Self::Linux => "linux-headers",
             Self::LinuxZen => "linux-zen-headers",
             Self::LinuxLts => "linux-lts-headers",
+            Self::LinuxCachyos => "linux-cachyos-headers",
         }
     }
 
@@ -57,6 +65,7 @@ impl KernelChoice {
             Self::Linux => "vmlinuz-linux",
             Self::LinuxZen => "vmlinuz-linux-zen",
             Self::LinuxLts => "vmlinuz-linux-lts",
+            Self::LinuxCachyos => "vmlinuz-linux-cachyos",
         }
     }
 
@@ -65,6 +74,7 @@ impl KernelChoice {
             Self::Linux => "initramfs-linux.img",
             Self::LinuxZen => "initramfs-linux-zen.img",
             Self::LinuxLts => "initramfs-linux-lts.img",
+            Self::LinuxCachyos => "initramfs-linux-cachyos.img",
         }
     }
 }
@@ -250,7 +260,7 @@ pub struct InstallConfig {
     pub enable_snapper: bool,
     pub limine_timeout: u32,
     pub selected_mirror_url: Option<String>,
-    pub selected_mirror_ms: Option<u128>,
+    pub selected_mirror_speed_bps: Option<u64>,
 }
 
 impl Default for InstallConfig {
@@ -270,7 +280,7 @@ impl Default for InstallConfig {
             enable_snapper: true,
             limine_timeout: 3,
             selected_mirror_url: None,
-            selected_mirror_ms: None,
+            selected_mirror_speed_bps: None,
         }
     }
 }

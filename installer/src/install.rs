@@ -1,7 +1,7 @@
 use crate::catalog::{base_packages, gpu_packages, resolve_desktop_selection};
 use crate::disk::{BTRFS_OPTS, MOUNT_ROOT, PreparedStorage, RollbackStack, prepare_storage};
 use crate::model::{
-    FirmwareMode, GpuChoice, InstallConfig, OS_ID, OS_NAME, SystemProbe,
+    FirmwareMode, GpuChoice, InstallConfig, KernelChoice, OS_ID, OS_NAME, SystemProbe,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -142,11 +142,17 @@ pub fn generate_fastfetch_config() -> &'static str {
   "display": {
     "separator": " :: ",
     "color": {
-      "keys": "38;2;161;161;170",
-      "title": "38;2;255;255;255"
+      "keys": "38;2;140;140;148",
+      "title": "38;2;255;255;255",
+      "separator": "38;2;96;96;104",
+      "output": "38;2;229;229;229"
     }
   },
   "modules": [
+    {
+      "type": "custom",
+      "format": ""
+    },
     {
       "type": "custom",
       "format": "Kyōkai [境界]"
@@ -176,8 +182,12 @@ pub fn generate_fastfetch_config() -> &'static str {
       "key": "Shell"
     },
     {
+      "type": "terminal",
+      "key": "Terminal"
+    },
+    {
       "type": "wm",
-      "key": "WM/DE"
+      "key": "WM / DE"
     },
     {
       "type": "cpu",
@@ -192,13 +202,25 @@ pub fn generate_fastfetch_config() -> &'static str {
       "key": "Memory"
     },
     {
+      "type": "swap",
+      "key": "Swap"
+    },
+    {
       "type": "disk",
       "key": "Disk",
       "folders": "/"
     },
     {
-      "type": "colors",
-      "symbol": "square"
+      "type": "locale",
+      "key": "Locale"
+    },
+    {
+      "type": "custom",
+      "format": "────────────────────────────"
+    },
+    {
+      "type": "custom",
+      "format": "btrfs zstd:3  ·  limine"
     }
   ]
 }
@@ -217,8 +239,20 @@ pub fn generate_sysctl_config() -> &'static str {
     "vm.swappiness = 180\nvm.watermark_boost_factor = 0\nvm.watermark_scale_factor = 125\nvm.page-cluster = 0\nvm.vfs_cache_pressure = 75\nkernel.nmi_watchdog = 0\n"
 }
 
-pub fn generate_pacman_conf() -> &'static str {
-    "[options]\nHoldPkg = pacman glibc\nArchitecture = auto\nColor\nParallelDownloads = 8\nCheckSpace\nILoveCandy\nSigLevel = Required DatabaseOptional\nLocalFileSigLevel = Optional\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n"
+pub fn generate_cachyos_mirrorlist() -> &'static str {
+    "Server = https://mirror.cachyos.org/repo/$arch/$repo\nServer = https://cdn77.cachyos.org/repo/$arch/$repo\n"
+}
+
+pub fn generate_pacman_conf(with_cachyos: bool) -> String {
+    let cachyos = if with_cachyos {
+        "[cachyos]\nInclude = /etc/pacman.d/cachyos-mirrorlist\n\n"
+    } else {
+        ""
+    };
+    format!(
+        "[options]\nHoldPkg = pacman glibc\nArchitecture = auto\nColor\nParallelDownloads = 8\nCheckSpace\nILoveCandy\nSigLevel = Required DatabaseOptional\nLocalFileSigLevel = Optional\n\n{}[core]\nInclude = /etc/pacman.d/mirrorlist\n\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n",
+        cachyos
+    )
 }
 
 pub fn generate_snapper_config() -> &'static str {
@@ -226,7 +260,7 @@ pub fn generate_snapper_config() -> &'static str {
 }
 
 pub fn generate_limine_hook() -> &'static str {
-    "[Trigger]\nOperation = Install\nOperation = Upgrade\nOperation = Remove\nType = Package\nTarget = linux\nTarget = linux-zen\nTarget = linux-lts\nTarget = intel-ucode\nTarget = amd-ucode\nTarget = limine\n\n[Action]\nDescription = Syncing KyokaiLinux Limine boot configuration...\nWhen = PostTransaction\nExec = /usr/local/bin/kyokai-ctl limine-sync\n"
+    "[Trigger]\nOperation = Install\nOperation = Upgrade\nOperation = Remove\nType = Package\nTarget = linux\nTarget = linux-zen\nTarget = linux-lts\nTarget = linux-cachyos\nTarget = linux-kyokai-gaming\nTarget = intel-ucode\nTarget = amd-ucode\nTarget = limine\n\n[Action]\nDescription = Syncing KyokaiLinux Limine boot configuration...\nWhen = PostTransaction\nExec = /usr/local/bin/kyokai-ctl limine-sync\n"
 }
 
 pub fn generate_paccache_hook() -> &'static str {
@@ -381,11 +415,15 @@ pub fn run_install(
     ));
     progress(0.14, "Ranking fastest Arch mirrors".to_string());
     let mut ranked_mirrorlist = String::new();
+    let use_cachyos = config.kernel == KernelChoice::LinuxCachyos;
     if dry_run {
         if let Some(m) = &config.selected_mirror_url {
             log(format!("[dry-run] using selected mirror {}", m));
         } else {
-            log("[dry-run] ranking top 5 Arch mirrors and selecting #1 fastest".to_string());
+            log("[dry-run] ranking top 5 Arch mirrors by download speed".to_string());
+        }
+        if use_cachyos {
+            log("[dry-run] enabling [cachyos] repo (key F3B607488DB35A47) for linux-cachyos".to_string());
         }
     } else {
         let candidates = crate::mirror::collect_candidates();
@@ -396,18 +434,34 @@ pub fn run_install(
                 0,
                 crate::mirror::RankedMirror {
                     url: preferred.clone(),
-                    latency_ms: config.selected_mirror_ms.unwrap_or(0),
+                    speed_bps: config.selected_mirror_speed_bps.unwrap_or(0),
                 },
             );
             top.truncate(5);
         }
         if !top.is_empty() {
             log(format!(
-                "Top mirror: {} ({} ms)",
-                top[0].url, top[0].latency_ms
+                "Top mirror: {} ({})",
+                top[0].url,
+                crate::mirror::format_speed(top[0].speed_bps)
             ));
             ranked_mirrorlist = crate::mirror::render_mirrorlist(&top);
             let _ = fs::write("/etc/pacman.d/mirrorlist", &ranked_mirrorlist);
+        }
+        if use_cachyos {
+            run_cmd(
+                "pacman-key",
+                &[
+                    "--recv-keys",
+                    "F3B607488DB35A47",
+                    "--keyserver",
+                    "keyserver.ubuntu.com",
+                ],
+                log,
+            )?;
+            run_cmd("pacman-key", &["--lsign-key", "F3B607488DB35A47"], log)?;
+            fs::write("/etc/pacman.d/cachyos-mirrorlist", generate_cachyos_mirrorlist())
+                .map_err(|e| format!("Failed to write cachyos-mirrorlist: {}", e))?;
         }
     }
     check_cancel(&cancel)?;
@@ -415,6 +469,15 @@ pub fn run_install(
     if dry_run {
         log(format!("[dry-run] pacstrap -K {} {}", MOUNT_ROOT, pkgs.join(" ")));
         std::thread::sleep(std::time::Duration::from_millis(250));
+    } else if use_cachyos {
+        let tmp_conf = "/tmp/kyokai-cachyos-pacman.conf";
+        fs::write(tmp_conf, generate_pacman_conf(true))
+            .map_err(|e| format!("Failed to write {}: {}", tmp_conf, e))?;
+        let mut args = vec!["-K", "-C", tmp_conf, MOUNT_ROOT];
+        args.extend(pkgs.iter().copied());
+        let res = run_cmd("pacstrap", &args, log);
+        let _ = fs::remove_file(tmp_conf);
+        res?;
     } else {
         let mut args = vec!["-K", MOUNT_ROOT];
         args.extend(pkgs.iter().copied());
@@ -459,7 +522,13 @@ pub fn run_install(
         write_target("/etc/lsb-release", &generate_lsb_release())?;
         write_target("/etc/issue", generate_issue())?;
         write_target("/etc/motd", "KyokaiLinux :: run kyokai-ctl status\n")?;
-        write_target("/etc/pacman.conf", generate_pacman_conf())?;
+        write_target("/etc/pacman.conf", &generate_pacman_conf(use_cachyos))?;
+        if use_cachyos {
+            write_target(
+                "/etc/pacman.d/cachyos-mirrorlist",
+                generate_cachyos_mirrorlist(),
+            )?;
+        }
         if !ranked_mirrorlist.is_empty() {
             write_target("/etc/pacman.d/mirrorlist", &ranked_mirrorlist)?;
         }

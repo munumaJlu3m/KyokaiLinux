@@ -29,7 +29,7 @@ use std::time::Duration;
 
 use crate::disk::{RollbackStack, backup_partition_table};
 use crate::install::run_install;
-use crate::model::{DesktopCategory, OS_NAME};
+use crate::model::OS_NAME;
 use crate::probe::probe_system;
 use crate::state::{App, InstallMessage, Modal, Screen};
 
@@ -84,16 +84,6 @@ fn install_panic_hook() {
         }
         default_hook(info);
     }));
-}
-
-fn cycle_category(current: Option<DesktopCategory>) -> Option<DesktopCategory> {
-    match current {
-        None => Some(DesktopCategory::Minimal),
-        Some(DesktopCategory::Minimal) => Some(DesktopCategory::DesktopEnvironment),
-        Some(DesktopCategory::DesktopEnvironment) => Some(DesktopCategory::WaylandCompositor),
-        Some(DesktopCategory::WaylandCompositor) => Some(DesktopCategory::X11WindowManager),
-        Some(DesktopCategory::X11WindowManager) => None,
-    }
 }
 
 fn handle_modal_key(app: &mut App, code: KeyCode) {
@@ -161,23 +151,6 @@ fn handle_key(app: &mut App, code: KeyCode, mods: KeyModifiers) {
         handle_modal_key(app, code);
         return;
     }
-    if app.screen == Screen::Environment && app.editing_filter {
-        match code {
-            KeyCode::Esc | KeyCode::Enter => {
-                app.editing_filter = false;
-            }
-            KeyCode::Backspace => {
-                app.env_filter.pop();
-                app.env_cursor = 0;
-            }
-            KeyCode::Char(c) => {
-                app.env_filter.push(c);
-                app.env_cursor = 0;
-            }
-            _ => {}
-        }
-        return;
-    }
     if matches!(
         app.screen,
         Screen::Hostname | Screen::Username | Screen::Password
@@ -212,13 +185,6 @@ fn handle_key(app: &mut App, code: KeyCode, mods: KeyModifiers) {
         }
         KeyCode::Char('r') if app.screen == Screen::Disk => {
             app.refresh_probe(probe_system());
-        }
-        KeyCode::Char('/') if app.screen == Screen::Environment => {
-            app.editing_filter = true;
-        }
-        KeyCode::Tab if app.screen == Screen::Environment => {
-            app.env_category = cycle_category(app.env_category);
-            app.env_cursor = 0;
         }
         KeyCode::Char(' ') if app.screen == Screen::Environment => {
             app.toggle_current_env();

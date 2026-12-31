@@ -5,7 +5,9 @@ use crate::install::{
     BootMeta, generate_fastfetch_config, generate_fastfetch_logo, generate_fstab,
     generate_limine_conf, generate_os_release,
 };
-use crate::mirror::{RankedMirror, extract_mirrors_from_mirrorlist, render_mirrorlist};
+use crate::mirror::{
+    RankedMirror, extract_mirrors_from_mirrorlist, format_speed, parse_curl_speed, render_mirrorlist,
+};
 use crate::model::{
     FirmwareMode, GpuChoice, InstallConfig, InstallTargetMode, KernelChoice, OS_NAME,
     PartitionInfo, RollbackAction,
@@ -158,14 +160,57 @@ fn rollback_executes_lifo_and_cleans_created_files() {
 
 #[test]
 fn mirror_parser_and_renderer_work() {
-    let raw = "Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\nServer = https://fastly.mirror.pkgbuild.com/$repo/os/$arch\n";
+    let raw = "Server = https://mirror.yandex.ru/archlinux/$repo/os/$arch\nServer = https://geo.mirror.pkgbuild.com/$repo/os/$arch\n";
     let list = extract_mirrors_from_mirrorlist(raw);
     assert_eq!(list.len(), 2);
+    assert_eq!(parse_curl_speed("206 8300617.0"), Some(8300617));
+    assert_eq!(parse_curl_speed("404 123.0"), None);
+    assert_eq!(format_speed(8_388_608), "8.0 MB/s");
     let out = render_mirrorlist(&[RankedMirror {
-        url: list[1].clone(),
-        latency_ms: 38,
+        url: list[0].clone(),
+        speed_bps: 8_300_617,
     }]);
-    assert!(out.starts_with("Server = https://fastly.mirror.pkgbuild.com"));
+    assert!(out.starts_with("Server = https://mirror.yandex.ru"));
+}
+
+#[test]
+fn cachyos_kernel_and_timezone_split_work() {
+    assert!(KernelChoice::ALL.contains(&KernelChoice::LinuxCachyos));
+    assert_eq!(KernelChoice::LinuxCachyos.vmlinuz(), "vmlinuz-linux-cachyos");
+    assert!(
+        gpu_packages(GpuChoice::NvidiaOpen, KernelChoice::LinuxCachyos)
+            .contains(&"linux-cachyos-nvidia-open")
+    );
+    assert!(
+        base_packages(KernelChoice::LinuxCachyos, "intel", true, true)
+            .contains(&"cachyos-keyring")
+    );
+    assert!(crate::install::generate_pacman_conf(true).contains("[cachyos]"));
+    assert!(!crate::install::generate_pacman_conf(false).contains("[cachyos]"));
+    let probe = crate::model::SystemProbe {
+        firmware: FirmwareMode::Uefi,
+        disks: vec![],
+        gpus: vec![],
+        cpu_vendor: "intel".to_string(),
+        total_ram_mib: 16384,
+        network_online: true,
+        windows_hosts: vec![],
+        timezones: vec![
+            "UTC".to_string(),
+            "Asia/Tokyo".to_string(),
+            "Europe/Moscow".to_string(),
+            "Europe/Berlin".to_string(),
+        ],
+    };
+    let app = crate::state::App::new(probe, true);
+    assert_eq!(
+        app.timezone_regions(),
+        vec!["Asia".to_string(), "Europe".to_string(), "UTC".to_string()]
+    );
+    assert_eq!(
+        app.timezone_cities("Europe"),
+        vec!["Berlin".to_string(), "Moscow".to_string()]
+    );
 }
 
 #[test]
@@ -203,8 +248,8 @@ fn dry_run_install_and_cancel_rollback_succeed() {
     };
     let mut cfg = InstallConfig::default();
     cfg.desktop_ids = vec!["hyprland".to_string(), "i3".to_string()];
-    cfg.selected_mirror_url = Some("https://fastly.mirror.pkgbuild.com/$repo/os/$arch".to_string());
-    cfg.selected_mirror_ms = Some(38);
+    cfg.selected_mirror_url = Some("https://mirror.yandex.ru/archlinux/$repo/os/$arch".to_string());
+    cfg.selected_mirror_speed_bps = Some(8_300_000);
     cfg.target = Some(InstallTargetMode::UseFreeSpace {
         disk_path: "/dev/vda".to_string(),
         start_bytes: 1024 * 1024,
@@ -227,7 +272,7 @@ fn dry_run_install_and_cancel_rollback_succeed() {
         &mut |l| logs.push(l),
     );
     assert!(res.is_ok());
-    assert!(logs.iter().any(|l| l.contains("fastly.mirror.pkgbuild.com")));
+    assert!(logs.iter().any(|l| l.contains("mirror.yandex.ru")));
     let mut rb2 = RollbackStack::new();
     assert!(crate::install::run_install(
         &cfg,
@@ -265,7 +310,12 @@ fn tui_renders_every_wizard_screen_centered_without_bottom_hints() {
         total_ram_mib: 4096,
         network_online: true,
         windows_hosts: vec![],
-        timezones: vec!["UTC".to_string()],
+        timezones: vec![
+            "UTC".to_string(),
+            "Europe/Moscow".to_string(),
+            "Europe/Berlin".to_string(),
+            "Asia/Tokyo".to_string(),
+        ],
     };
     let screens = [
         crate::state::Screen::Language,
@@ -276,7 +326,8 @@ fn tui_renders_every_wizard_screen_centered_without_bottom_hints() {
         crate::state::Screen::Hostname,
         crate::state::Screen::Username,
         crate::state::Screen::Password,
-        crate::state::Screen::Timezone,
+        crate::state::Screen::TimezoneRegion,
+        crate::state::Screen::TimezoneCity,
         crate::state::Screen::Snapshots,
         crate::state::Screen::Mirror,
         crate::state::Screen::Summary,
@@ -286,6 +337,7 @@ fn tui_renders_every_wizard_screen_centered_without_bottom_hints() {
     for lang in UiLang::ALL {
         let mut app = crate::state::App::new(probe.clone(), true);
         app.lang = lang;
+        app.selected_tz_region = "Europe".to_string();
         app.config.password = "secret12".to_string();
         for screen in screens {
             app.screen = screen;
@@ -299,6 +351,15 @@ fn tui_renders_every_wizard_screen_centered_without_bottom_hints() {
             }
             assert!(top_row.contains("kyokai install"));
             assert!(!top_row.contains("DRY-RUN"));
+            if screen == crate::state::Screen::Environment {
+                let mut full = String::new();
+                for y in 0..buf.area.height {
+                    for x in 0..buf.area.width {
+                        full.push_str(buf[(x, y)].symbol());
+                    }
+                }
+                assert!(!full.contains("[All]"));
+            }
         }
     }
 }

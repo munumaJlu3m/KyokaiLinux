@@ -1,5 +1,6 @@
 use crate::catalog::{DESKTOPS, find_desktop};
 use crate::i18n::{UiLang, strings};
+use crate::mirror::format_speed;
 use crate::model::{GpuChoice, InstallTargetMode, KernelChoice, format_bytes};
 use crate::state::{App, Modal, Screen, TargetOption};
 use crate::theme;
@@ -52,7 +53,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
             &app.config.password,
             true,
         ),
-        Screen::Timezone => draw_timezone(frame, area, app),
+        Screen::TimezoneRegion => draw_timezone_region(frame, area, app),
+        Screen::TimezoneCity => draw_timezone_city(frame, area, app),
         Screen::Snapshots => draw_snapshots(frame, area, app),
         Screen::Mirror => draw_mirror(frame, area, app),
         Screen::Summary => draw_summary(frame, area, app),
@@ -205,7 +207,7 @@ fn draw_disk(frame: &mut Frame, area: Rect, app: &App) {
 }
 
 fn draw_kernel(frame: &mut Frame, area: Rect, app: &App) {
-    let rect = centered_box(area, 36, 8);
+    let rect = centered_box(area, 40, 9);
     let body = draw_shell(frame, rect, app.screen.title(app.lang));
     let items: Vec<ListItem> = KernelChoice::ALL
         .iter()
@@ -252,25 +254,11 @@ fn draw_env(frame: &mut Frame, area: Rect, app: &App) {
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Min(3)])
         .split(body);
-    let cat = match app.env_category {
-        None => s.category_all,
-        Some(c) => c.label(),
-    };
-    let head = format!(
-        " {}: {}   {}: {}{} [{}]",
-        s.env_selected,
-        app.selected_envs.len(),
-        s.filter_label,
-        app.env_filter,
-        if app.editing_filter { "_" } else { "" },
-        cat
-    );
+    let head = format!(" {}: {}", s.env_selected, app.selected_envs.len());
     frame.render_widget(Paragraph::new(head).style(theme::muted()), parts[0]);
-    let indices = app.filtered_env_indices();
-    let items: Vec<ListItem> = indices
+    let items: Vec<ListItem> = DESKTOPS
         .iter()
-        .map(|&idx| {
-            let d = &DESKTOPS[idx];
+        .map(|d| {
             let checked = app.selected_envs.iter().any(|x| x == d.id);
             let mark = if checked { "[x]" } else { "[ ]" };
             ListItem::new(format!(
@@ -283,8 +271,8 @@ fn draw_env(frame: &mut Frame, area: Rect, app: &App) {
         })
         .collect();
     let mut state = ListState::default();
-    if !indices.is_empty() {
-        state.select(Some(app.env_cursor.min(indices.len() - 1)));
+    if !items.is_empty() {
+        state.select(Some(app.env_cursor.min(items.len() - 1)));
     }
     frame.render_stateful_widget(
         List::new(items)
@@ -313,18 +301,33 @@ fn draw_text_input(frame: &mut Frame, area: Rect, title: &str, value: &str, mask
     );
 }
 
-fn draw_timezone(frame: &mut Frame, area: Rect, app: &App) {
-    let rect = centered_box(area, 46, 16);
+fn draw_timezone_region(frame: &mut Frame, area: Rect, app: &App) {
+    let regions = app.timezone_regions();
+    let rect = centered_box(area, 40, (regions.len() as u16).clamp(7, 15) + 4);
     let body = draw_shell(frame, rect, app.screen.title(app.lang));
-    let items: Vec<ListItem> = app
-        .probe
-        .timezones
-        .iter()
-        .map(|z| ListItem::new(format!(" {}", z)))
-        .collect();
+    let items: Vec<ListItem> = regions.iter().map(|r| ListItem::new(format!(" {}", r))).collect();
     let mut state = ListState::default();
     if !items.is_empty() {
-        state.select(Some(app.tz_cursor.min(items.len() - 1)));
+        state.select(Some(app.tz_region_cursor.min(items.len() - 1)));
+    }
+    frame.render_stateful_widget(
+        List::new(items)
+            .style(theme::base())
+            .highlight_style(theme::selected()),
+        body,
+        &mut state,
+    );
+}
+
+fn draw_timezone_city(frame: &mut Frame, area: Rect, app: &App) {
+    let cities = app.timezone_cities(&app.selected_tz_region);
+    let title = format!("{} — {}", app.screen.title(app.lang), app.selected_tz_region);
+    let rect = centered_box(area, 46, 18);
+    let body = draw_shell(frame, rect, &title);
+    let items: Vec<ListItem> = cities.iter().map(|c| ListItem::new(format!(" {}", c))).collect();
+    let mut state = ListState::default();
+    if !items.is_empty() {
+        state.select(Some(app.tz_city_cursor.min(items.len() - 1)));
     }
     frame.render_stateful_widget(
         List::new(items)
@@ -367,9 +370,9 @@ fn draw_mirror(frame: &mut Frame, area: Rect, app: &App) {
     let mut items = vec![ListItem::new(format!(" {}", s.mirror_auto))];
     for m in &app.mirror_options {
         items.push(ListItem::new(format!(
-            " {} ({} ms)",
+            " {} ({})",
             short_mirror_host(&m.url),
-            m.latency_ms
+            format_speed(m.speed_bps)
         )));
     }
     let rect = centered_box(area, 52, (items.len() as u16) + 5);
@@ -416,8 +419,11 @@ fn draw_summary(frame: &mut Frame, area: Rect, app: &App) {
         .iter()
         .map(|id| find_desktop(id).name)
         .collect();
-    let mirror_txt = match (&app.config.selected_mirror_url, app.config.selected_mirror_ms) {
-        (Some(url), Some(ms)) => format!("{} ({} ms)", short_mirror_host(url), ms),
+    let mirror_txt = match (
+        &app.config.selected_mirror_url,
+        app.config.selected_mirror_speed_bps,
+    ) {
+        (Some(url), Some(bps)) => format!("{} ({})", short_mirror_host(url), format_speed(bps)),
         (Some(url), None) => short_mirror_host(url),
         _ => s.mirror_auto.to_string(),
     };

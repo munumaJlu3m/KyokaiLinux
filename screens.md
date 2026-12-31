@@ -28,7 +28,7 @@ Note: plain Linux `fbcon` bitmap font (`latarcyrheb-sun16`) lacks braille and CJ
 
 ![Disk](docs/screenshots/06-disk.png)
 
-## Installer — Kernel
+## Installer — Kernel (includes CachyOS)
 
 ![Kernel](docs/screenshots/07-kernel.png)
 
@@ -36,7 +36,7 @@ Note: plain Linux `fbcon` bitmap font (`latarcyrheb-sun16`) lacks braille and CJ
 
 ![Graphics](docs/screenshots/08-gpu.png)
 
-## Installer — Environments (multi-select)
+## Installer — Environments (multi-select, clean header)
 
 ![Environments](docs/screenshots/09-env.png)
 
@@ -44,14 +44,22 @@ Note: plain Linux `fbcon` bitmap font (`latarcyrheb-sun16`) lacks braille and CJ
 
 ![Hostname](docs/screenshots/10-hostname.png)
 
+## Installer — Timezone Region (Continent)
+
+![Timezone Region](docs/screenshots/11-timezone-region.png)
+
+## Installer — Timezone City
+
+![Timezone City](docs/screenshots/12-timezone-city.png)
+
 ## Installer — Snapshots
 
-![Snapshots](docs/screenshots/11-snapshots.png)
+![Snapshots](docs/screenshots/13-snapshots.png)
 
-## Installer — Download Mirror
+## Installer — Download Mirror (ranked by speed)
 
-![Mirror](docs/screenshots/12-mirror.png)
+![Mirror](docs/screenshots/14-mirror.png)
 
 ## Installer — Summary
 
-![Summary](docs/screenshots/13-summary.png)
+![Summary](docs/screenshots/15-summary.png)

@@ -1,0 +1,32 @@
+name: Build Gaming Kernel (i5-10400F)
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_version:
+        description: Kernel version from kernel.org
+        required: false
+        default: "6.18.71"
+
+jobs:
+  build-gaming-kernel:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install kernel build dependencies
+        run: |
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -S --noconfirm bc cpio gettext libelf pahole perl python tar xz zstd curl
+      - name: Build linux-kyokai-gaming packages
+        run: |
+          useradd -m builder
+          mkdir -p out build
+          chown -R builder:builder .
+          su - builder -c "cd '$PWD' && KVER_SHORT='${{ github.event.inputs.kernel_version }}' bash scripts/build-gaming-kernel.sh"
+      - name: Upload kernel packages
+        uses: actions/upload-artifact@v5
+        with:
+          name: linux-kyokai-gaming-10400f
+          path: out/gaming-kernel/*.pkg.tar.zst

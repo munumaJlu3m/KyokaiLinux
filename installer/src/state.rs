@@ -3,8 +3,8 @@ use crate::disk::{RollbackStack, validate_target};
 use crate::i18n::{UiLang, strings};
 use crate::mirror::{RankedMirror, collect_candidates, rank_mirrors};
 use crate::model::{
-    DesktopCategory, DiskInfo, ESP_SIZE_MIB, GpuChoice, InstallConfig, InstallTargetMode,
-    KernelChoice, MIN_ROOT_BYTES, SystemProbe,
+    DiskInfo, ESP_SIZE_MIB, GpuChoice, InstallConfig, InstallTargetMode, KernelChoice,
+    MIN_ROOT_BYTES, SystemProbe,
 };
 use crate::probe::suggest_gpu_choice;
 use std::sync::Arc;
@@ -20,7 +20,8 @@ pub enum Screen {
     Hostname,
     Username,
     Password,
-    Timezone,
+    TimezoneRegion,
+    TimezoneCity,
     Snapshots,
     Mirror,
     Summary,
@@ -40,7 +41,8 @@ impl Screen {
             Self::Hostname => s.step_hostname,
             Self::Username => s.step_username,
             Self::Password => s.step_password,
-            Self::Timezone => s.step_timezone,
+            Self::TimezoneRegion => s.step_tz_region,
+            Self::TimezoneCity => s.step_tz_city,
             Self::Snapshots => s.step_snapshots,
             Self::Mirror => s.step_mirror,
             Self::Summary => s.step_summary,
@@ -101,11 +103,10 @@ pub struct App {
     pub kernel_cursor: usize,
     pub gpu_cursor: usize,
     pub env_cursor: usize,
-    pub env_filter: String,
-    pub env_category: Option<DesktopCategory>,
-    pub editing_filter: bool,
     pub selected_envs: Vec<String>,
-    pub tz_cursor: usize,
+    pub tz_region_cursor: usize,
+    pub tz_city_cursor: usize,
+    pub selected_tz_region: String,
     pub snap_cursor: usize,
     pub mirror_options: Vec<RankedMirror>,
     pub mirror_cursor: usize,
@@ -160,11 +161,10 @@ impl App {
             kernel_cursor: 0,
             gpu_cursor,
             env_cursor: 0,
-            env_filter: String::new(),
-            env_category: None,
-            editing_filter: false,
             selected_envs: Vec::new(),
-            tz_cursor: 0,
+            tz_region_cursor: 0,
+            tz_city_cursor: 0,
+            selected_tz_region: String::new(),
             snap_cursor: 0,
             mirror_options: Vec::new(),
             mirror_cursor: 0,
@@ -201,16 +201,16 @@ impl App {
         if self.dry_run {
             self.mirror_options = vec![
                 RankedMirror {
-                    url: "https://fastly.mirror.pkgbuild.com/$repo/os/$arch".to_string(),
-                    latency_ms: 38,
+                    url: "https://mirror.yandex.ru/archlinux/$repo/os/$arch".to_string(),
+                    speed_bps: 8_300_000,
+                },
+                RankedMirror {
+                    url: "https://mirror.nl.leaseweb.net/archlinux/$repo/os/$arch".to_string(),
+                    speed_bps: 610_000,
                 },
                 RankedMirror {
                     url: "https://geo.mirror.pkgbuild.com/$repo/os/$arch".to_string(),
-                    latency_ms: 52,
-                },
-                RankedMirror {
-                    url: "https://mirrors.kernel.org/archlinux/$repo/os/$arch".to_string(),
-                    latency_ms: 81,
+                    speed_bps: 420_000,
                 },
             ];
             return;
@@ -219,34 +219,42 @@ impl App {
         self.mirror_options = rank_mirrors(&candidates, 5);
     }
 
-    pub fn filtered_env_indices(&self) -> Vec<usize> {
-        let q = self.env_filter.trim().to_lowercase();
-        DESKTOPS
+    pub fn timezone_regions(&self) -> Vec<String> {
+        let mut regions = Vec::new();
+        let mut has_utc = false;
+        for z in &self.probe.timezones {
+            if z == "UTC" {
+                has_utc = true;
+            } else if let Some((r, _)) = z.split_once('/') {
+                if !regions.iter().any(|x| x == r) {
+                    regions.push(r.to_string());
+                }
+            }
+        }
+        regions.sort();
+        if has_utc || regions.is_empty() {
+            regions.push("UTC".to_string());
+        }
+        regions
+    }
+
+    pub fn timezone_cities(&self, region: &str) -> Vec<String> {
+        let prefix = format!("{}/", region);
+        let mut cities: Vec<String> = self
+            .probe
+            .timezones
             .iter()
-            .enumerate()
-            .filter(|(_, d)| {
-                if let Some(cat) = self.env_category {
-                    if d.category != cat {
-                        return false;
-                    }
-                }
-                if q.is_empty() {
-                    true
-                } else {
-                    d.name.to_lowercase().contains(&q)
-                        || d.category.label().to_lowercase().contains(&q)
-                }
-            })
-            .map(|(i, _)| i)
-            .collect()
+            .filter_map(|z| z.strip_prefix(&prefix).map(|c| c.to_string()))
+            .collect();
+        cities.sort();
+        cities
     }
 
     pub fn toggle_current_env(&mut self) {
-        let indices = self.filtered_env_indices();
-        let Some(&idx) = indices.get(self.env_cursor) else {
+        let Some(entry) = DESKTOPS.get(self.env_cursor) else {
             return;
         };
-        let id = DESKTOPS[idx].id.to_string();
+        let id = entry.id.to_string();
         if id == "minimal-tty" {
             self.selected_envs.clear();
             self.selected_envs.push(id);
@@ -305,7 +313,10 @@ impl App {
             Screen::Kernel => self.kernel_cursor = self.kernel_cursor.saturating_sub(1),
             Screen::Gpu => self.gpu_cursor = self.gpu_cursor.saturating_sub(1),
             Screen::Environment => self.env_cursor = self.env_cursor.saturating_sub(1),
-            Screen::Timezone => self.tz_cursor = self.tz_cursor.saturating_sub(1),
+            Screen::TimezoneRegion => {
+                self.tz_region_cursor = self.tz_region_cursor.saturating_sub(1)
+            }
+            Screen::TimezoneCity => self.tz_city_cursor = self.tz_city_cursor.saturating_sub(1),
             Screen::Snapshots => self.snap_cursor = self.snap_cursor.saturating_sub(1),
             Screen::Mirror => self.mirror_cursor = self.mirror_cursor.saturating_sub(1),
             Screen::Summary => self.summary_cursor = self.summary_cursor.saturating_sub(1),
@@ -336,14 +347,20 @@ impl App {
                 }
             }
             Screen::Environment => {
-                let len = self.filtered_env_indices().len();
-                if len > 0 && self.env_cursor + 1 < len {
+                if self.env_cursor + 1 < DESKTOPS.len() {
                     self.env_cursor += 1;
                 }
             }
-            Screen::Timezone => {
-                if self.tz_cursor + 1 < self.probe.timezones.len() {
-                    self.tz_cursor += 1;
+            Screen::TimezoneRegion => {
+                let len = self.timezone_regions().len();
+                if len > 0 && self.tz_region_cursor + 1 < len {
+                    self.tz_region_cursor += 1;
+                }
+            }
+            Screen::TimezoneCity => {
+                let len = self.timezone_cities(&self.selected_tz_region).len();
+                if len > 0 && self.tz_city_cursor + 1 < len {
+                    self.tz_city_cursor += 1;
                 }
             }
             Screen::Snapshots => {
@@ -367,7 +384,6 @@ impl App {
     }
 
     pub fn go_back(&mut self) {
-        self.editing_filter = false;
         match self.screen {
             Screen::Language => {
                 if !self.rollback.is_empty() {
@@ -383,8 +399,15 @@ impl App {
             Screen::Hostname => self.screen = Screen::Environment,
             Screen::Username => self.screen = Screen::Hostname,
             Screen::Password => self.screen = Screen::Username,
-            Screen::Timezone => self.screen = Screen::Password,
-            Screen::Snapshots => self.screen = Screen::Timezone,
+            Screen::TimezoneRegion => self.screen = Screen::Password,
+            Screen::TimezoneCity => self.screen = Screen::TimezoneRegion,
+            Screen::Snapshots => {
+                if self.selected_tz_region.is_empty() || self.selected_tz_region == "UTC" {
+                    self.screen = Screen::TimezoneRegion;
+                } else {
+                    self.screen = Screen::TimezoneCity;
+                }
+            }
             Screen::Mirror => self.screen = Screen::Snapshots,
             Screen::Summary => self.screen = Screen::Mirror,
             Screen::Installing => self.modal = Some(Modal::ConfirmCancelInstall),
@@ -413,9 +436,8 @@ impl App {
             }
             Screen::Environment => {
                 if self.selected_envs.is_empty() {
-                    let indices = self.filtered_env_indices();
-                    if let Some(&idx) = indices.get(self.env_cursor) {
-                        self.config.desktop_ids = vec![DESKTOPS[idx].id.to_string()];
+                    if let Some(d) = DESKTOPS.get(self.env_cursor) {
+                        self.config.desktop_ids = vec![d.id.to_string()];
                     } else {
                         self.config.desktop_ids = vec!["minimal-tty".to_string()];
                     }
@@ -454,12 +476,31 @@ impl App {
                         "Password must be at least 4 characters.".to_string(),
                     ));
                 } else {
-                    self.screen = Screen::Timezone;
+                    self.screen = Screen::TimezoneRegion;
                 }
             }
-            Screen::Timezone => {
-                if let Some(tz) = self.probe.timezones.get(self.tz_cursor) {
-                    self.config.timezone = tz.clone();
+            Screen::TimezoneRegion => {
+                let regions = self.timezone_regions();
+                if let Some(region) = regions.get(self.tz_region_cursor).cloned() {
+                    self.selected_tz_region = region.clone();
+                    if region == "UTC" {
+                        self.config.timezone = "UTC".to_string();
+                        self.screen = Screen::Snapshots;
+                    } else {
+                        self.tz_city_cursor = 0;
+                        self.screen = Screen::TimezoneCity;
+                    }
+                } else {
+                    self.config.timezone = "UTC".to_string();
+                    self.screen = Screen::Snapshots;
+                }
+            }
+            Screen::TimezoneCity => {
+                let cities = self.timezone_cities(&self.selected_tz_region);
+                if let Some(city) = cities.get(self.tz_city_cursor) {
+                    self.config.timezone = format!("{}/{}", self.selected_tz_region, city);
+                } else {
+                    self.config.timezone = "UTC".to_string();
                 }
                 self.screen = Screen::Snapshots;
             }
@@ -473,14 +514,14 @@ impl App {
                 if self.mirror_cursor == 0 {
                     if let Some(first) = self.mirror_options.first() {
                         self.config.selected_mirror_url = Some(first.url.clone());
-                        self.config.selected_mirror_ms = Some(first.latency_ms);
+                        self.config.selected_mirror_speed_bps = Some(first.speed_bps);
                     } else {
                         self.config.selected_mirror_url = None;
-                        self.config.selected_mirror_ms = None;
+                        self.config.selected_mirror_speed_bps = None;
                     }
                 } else if let Some(m) = self.mirror_options.get(self.mirror_cursor - 1) {
                     self.config.selected_mirror_url = Some(m.url.clone());
-                    self.config.selected_mirror_ms = Some(m.latency_ms);
+                    self.config.selected_mirror_speed_bps = Some(m.speed_bps);
                 }
                 self.summary_cursor = 0;
                 self.screen = Screen::Summary;

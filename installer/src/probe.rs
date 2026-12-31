@@ -209,9 +209,17 @@ pub fn list_timezones() -> Vec<String> {
         let mut collected = Vec::new();
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if matches!(
+            if !matches!(
                 name.as_str(),
-                "posix" | "right" | "Etc" | "SystemV" | "leap-seconds.list" | "tzdata.zi" | "zone.tab" | "zone1970.tab" | "iso3166.tab"
+                "Africa"
+                    | "America"
+                    | "Antarctica"
+                    | "Asia"
+                    | "Atlantic"
+                    | "Australia"
+                    | "Europe"
+                    | "Indian"
+                    | "Pacific"
             ) {
                 continue;
             }
@@ -219,14 +227,30 @@ pub fn list_timezones() -> Vec<String> {
             if path.is_dir() {
                 if let Ok(sub) = fs::read_dir(&path) {
                     for s in sub.flatten() {
-                        if s.path().is_file() {
-                            collected.push(format!("{}/{}", name, s.file_name().to_string_lossy()));
+                        let spath = s.path();
+                        let sname = s.file_name().to_string_lossy().to_string();
+                        if spath.is_file() {
+                            collected.push(format!("{}/{}", name, sname));
+                        } else if spath.is_dir() {
+                            if let Ok(sub2) = fs::read_dir(&spath) {
+                                for s2 in sub2.flatten() {
+                                    if s2.path().is_file() {
+                                        collected.push(format!(
+                                            "{}/{}/{}",
+                                            name,
+                                            sname,
+                                            s2.file_name().to_string_lossy()
+                                        ));
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
         collected.sort();
+        collected.dedup();
         zones.extend(collected);
     }
     zones

@@ -527,6 +527,7 @@ pub fn gpu_packages(choice: GpuChoice, kernel: KernelChoice) -> Vec<&'static str
         KernelChoice::Linux => "nvidia-open",
         KernelChoice::LinuxLts => "nvidia-open-lts",
         KernelChoice::LinuxZen => "nvidia-open-dkms",
+        KernelChoice::LinuxCachyos => "linux-cachyos-nvidia-open",
     };
     let mut pkgs = Vec::new();
     match choice {
@@ -634,6 +635,9 @@ pub fn base_packages(kernel: KernelChoice, cpu_vendor: &str, enable_snapper: boo
     }
     if enable_snapper {
         pkgs.extend(["snapper", "snap-pac"]);
+    }
+    if kernel == KernelChoice::LinuxCachyos {
+        pkgs.extend(["cachyos-keyring", "cachyos-mirrorlist"]);
     }
     if has_gui {
         pkgs.extend([
