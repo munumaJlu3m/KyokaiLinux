@@ -60,8 +60,9 @@ pub fn generate_limine_conf(meta: &BootMeta) -> String {
     out.push_str("verbose: no\n");
     out.push_str("remember_last_entry: yes\n");
     out.push_str("interface_branding: Kyōkai [境界]\n");
-    out.push_str("interface_branding_colour: 4\n");
-    out.push_str("term_palette: 0a0b10;a83b4a;6fa388;c29b59;687086;8c7a9b;6f97a3;cfd6e6\n");
+    out.push_str("interface_branding_colour: e8ecf5\n");
+    out.push_str("term_palette: 0a0b10;a83b4a;6fa388;c29b59;7e8ca8;8c7a9b;6f97a3;cfd6e6\n");
+    out.push_str("term_palette_bright: 687086;d25262;85bfa1;d9b372;9aa9c4;a594b5;8eb6c2;e8ecf5\n");
     out.push_str("term_background: 0a0b10\n");
     out.push_str("term_foreground: cfd6e6\n");
     out.push_str("\n");

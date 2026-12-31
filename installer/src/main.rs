@@ -31,7 +31,40 @@ use crate::model::{DesktopCategory, InstallTargetMode, OS_NAME};
 use crate::probe::probe_system;
 use crate::state::{App, InstallMessage, Modal, Screen, SystemField};
 
+fn apply_linux_vt_palette() {
+    if env::var("TERM").as_deref() == Ok("linux") {
+        use std::io::Write;
+        let seq = concat!(
+            "\x1b]P00a0b10",
+            "\x1b]P1a83b4a",
+            "\x1b]P26fa388",
+            "\x1b]P3c29b59",
+            "\x1b]P42e3444",
+            "\x1b]P58c7a9b",
+            "\x1b]P67e8ca8",
+            "\x1b]P7cfd6e6",
+            "\x1b]P8687086",
+            "\x1b]P9d25262",
+            "\x1b]PA85bfa1",
+            "\x1b]PBd9b372",
+            "\x1b]PC4a526a",
+            "\x1b]PDa594b5",
+            "\x1b]PE9aa9c4",
+            "\x1b]PFe8ecf5"
+        );
+        let mut out = io::stdout();
+        let _ = out.write_all(seq.as_bytes());
+        let _ = out.flush();
+    }
+}
+
 fn restore_terminal() {
+    if env::var("TERM").as_deref() == Ok("linux") {
+        use std::io::Write;
+        let mut out = io::stdout();
+        let _ = out.write_all(b"\x1b]R");
+        let _ = out.flush();
+    }
     let _ = disable_raw_mode();
     let _ = execute!(io::stdout(), LeaveAlternateScreen);
 }
@@ -377,6 +410,7 @@ fn main() -> io::Result<()> {
     let probe = probe_system();
     let mut app = App::new(probe, dry_run);
     enable_raw_mode()?;
+    apply_linux_vt_palette();
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
     let backend = CrosstermBackend::new(stdout);

@@ -516,7 +516,18 @@ pub fn probe_disks(firmware: FirmwareMode) -> Vec<DiskInfo> {
                 continue;
             }
             let cpath = child.path.unwrap_or_else(|| format!("/dev/{}", child.name));
-            let fstype = child.fstype.unwrap_or_default().to_lowercase();
+            let mut fstype = child.fstype.unwrap_or_default().to_lowercase();
+            if fstype.is_empty() {
+                if let Some(t) = get_blkid_tag(&cpath, "TYPE") {
+                    fstype = t.to_lowercase();
+                }
+            }
+            let mut part_label = child.label.unwrap_or_default();
+            if part_label.is_empty() {
+                if let Some(l) = get_blkid_tag(&cpath, "LABEL") {
+                    part_label = l;
+                }
+            }
             let part_type_raw = child.parttype.unwrap_or_default().to_lowercase();
             let sf_match = sf_map.iter().find(|(n, _, _, _)| n == &cpath);
             let (start_bytes, end_bytes, sf_type) = match sf_match {
@@ -536,11 +547,7 @@ pub fn probe_disks(firmware: FirmwareMode) -> Vec<DiskInfo> {
                 || ptype == "ef"
                 || (fstype == "vfat" && child.mountpoint == Some("/boot/efi".to_string()));
             let is_windows_recovery = ptype == GPT_WIN_RECOVERY_GUID
-                || child
-                    .label
-                    .as_deref()
-                    .map(|l| l.to_lowercase().contains("recovery"))
-                    .unwrap_or(false);
+                || part_label.to_lowercase().contains("recovery");
             let is_windows = (fstype == "ntfs"
                 && (ptype == GPT_WIN_BASIC_GUID
                     || ptype == "0x7"
@@ -555,7 +562,7 @@ pub fn probe_disks(firmware: FirmwareMode) -> Vec<DiskInfo> {
                 end_bytes,
                 size_bytes: child.size,
                 fstype,
-                label: child.label.unwrap_or_default(),
+                label: part_label,
                 part_type: ptype,
                 mountpoint: child.mountpoint.unwrap_or_default(),
                 is_esp,
@@ -609,9 +616,9 @@ pub fn probe_system() -> SystemProbe {
     }
 }
 
-pub fn get_partuuid(partition: &str) -> Option<String> {
+pub fn get_blkid_tag(partition: &str, tag: &str) -> Option<String> {
     let out = Command::new("blkid")
-        .args(["-s", "PARTUUID", "-o", "value", partition])
+        .args(["-s", tag, "-o", "value", partition])
         .output()
         .ok()?;
     if !out.status.success() {
@@ -621,14 +628,10 @@ pub fn get_partuuid(partition: &str) -> Option<String> {
     if val.is_empty() { None } else { Some(val) }
 }
 
+pub fn get_partuuid(partition: &str) -> Option<String> {
+    get_blkid_tag(partition, "PARTUUID")
+}
+
 pub fn get_fs_uuid(partition: &str) -> Option<String> {
-    let out = Command::new("blkid")
-        .args(["-s", "UUID", "-o", "value", partition])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let val = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if val.is_empty() { None } else { Some(val) }
+    get_blkid_tag(partition, "UUID")
 }

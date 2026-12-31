@@ -277,9 +277,10 @@ impl InstallTargetMode {
                 } else {
                     ""
                 };
-                let esp = match existing_esp {
-                    Some(p) => format!("reusing ESP {}", p),
-                    None => "creating new ESP".to_string(),
+                let esp = match (existing_esp, windows_esp) {
+                    (_, Some(_)) => "new 512 MiB boot ESP (Windows ESP untouched)".to_string(),
+                    (Some(p), None) => format!("new 512 MiB boot ESP (keeping {})", p),
+                    (None, None) => "creating new 512 MiB ESP".to_string(),
                 };
                 format!(
                     "Unallocated space on {} ({}) — {}{}",

@@ -19,7 +19,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(2),
+            Constraint::Length(3),
             Constraint::Min(14),
             Constraint::Length(2),
             Constraint::Length(1),
@@ -66,7 +66,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
     step_spans.push(Span::raw("  "));
     for (i, s) in Screen::FLOW.iter().enumerate() {
         let marker = if i < step_idx {
-            "▪"
+            "+"
         } else if i == step_idx {
             "◈"
         } else {
@@ -296,7 +296,7 @@ fn draw_target(frame: &mut Frame, area: Rect, app: &App) {
     }
     let list = List::new(items)
         .highlight_style(theme::selected())
-        .highlight_symbol("▸ ");
+        .highlight_symbol("> ");
     frame.render_stateful_widget(list, left_inner, &mut state);
     let right_block = panel_block("DRIVE INSPECTOR", false);
     let right_inner = right_block.inner(cols[1]);
@@ -390,7 +390,7 @@ fn draw_kernel(frame: &mut Frame, area: Rect, app: &App) {
     state.select(Some(app.kernel_cursor));
     let list = List::new(items)
         .highlight_style(theme::selected())
-        .highlight_symbol("▸ ");
+        .highlight_symbol("> ");
     frame.render_stateful_widget(list, inner, &mut state);
     let right = panel_block("KERNEL NOTES", false);
     let r_inner = right.inner(cols[1]);
@@ -428,7 +428,7 @@ fn draw_gpu(frame: &mut Frame, area: Rect, app: &App) {
     state.select(Some(app.gpu_cursor));
     let list = List::new(items)
         .highlight_style(theme::selected())
-        .highlight_symbol("▸ ");
+        .highlight_symbol("> ");
     frame.render_stateful_widget(list, inner, &mut state);
     let right = panel_block("DETECTED GPUS", false);
     let r_inner = right.inner(cols[1]);
@@ -527,7 +527,7 @@ fn draw_desktop(frame: &mut Frame, area: Rect, app: &App) {
     }
     let list = List::new(items)
         .highlight_style(theme::selected())
-        .highlight_symbol("▸ ");
+        .highlight_symbol("> ");
     frame.render_stateful_widget(list, list_inner, &mut state);
     let detail_block = panel_block("PACKAGE DETAILS", false);
     let detail_inner = detail_block.inner(cols[1]);
@@ -640,7 +640,7 @@ fn draw_system(frame: &mut Frame, area: Rect, app: &App) {
     state.select(Some(app.system_cursor));
     let list = List::new(items)
         .highlight_style(theme::selected())
-        .highlight_symbol("▸ ");
+        .highlight_symbol("> ");
     frame.render_stateful_widget(list, inner, &mut state);
 }
 
@@ -796,7 +796,7 @@ fn draw_keybar(frame: &mut Frame, area: Rect, app: &App) {
         Screen::Done => "[Enter/q] Exit",
     };
     let bar = Paragraph::new(Line::from(vec![
-        Span::styled(" ❯ ", theme::accent()),
+        Span::styled(" > ", theme::accent()),
         Span::styled(hint, theme::dim()),
     ]))
     .block(

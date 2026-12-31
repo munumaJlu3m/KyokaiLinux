@@ -631,6 +631,7 @@ pub fn base_packages(kernel: KernelChoice, cpu_vendor: &str, enable_snapper: boo
             "libnotify",
             "ttf-dejavu",
             "noto-fonts",
+            "wqy-microhei",
             "ttf-jetbrains-mono-nerd",
         ]);
     }
