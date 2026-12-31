@@ -1,4 +1,4 @@
-use crate::catalog::{base_packages, find_desktop, gpu_packages};
+use crate::catalog::{base_packages, gpu_packages, resolve_desktop_selection};
 use crate::disk::{BTRFS_OPTS, MOUNT_ROOT, PreparedStorage, RollbackStack, prepare_storage};
 use crate::model::{
     FirmwareMode, GpuChoice, InstallConfig, OS_ID, OS_NAME, SystemProbe,
@@ -61,6 +61,8 @@ pub fn generate_limine_conf(meta: &BootMeta) -> String {
     out.push_str("remember_last_entry: yes\n");
     out.push_str("interface_branding: KyokaiLinux\n");
     out.push_str("interface_branding_colour: e5e5e5\n");
+    out.push_str("interface_help_hidden: yes\n");
+    out.push_str("interface_help_colour: 888888\n");
     out.push_str("term_palette: 000000;cccccc;cccccc;cccccc;666666;aaaaaa;bbbbbb;e5e5e5\n");
     out.push_str("term_palette_bright: 888888;ffffff;e5e5e5;e5e5e5;999999;cccccc;dddddd;ffffff\n");
     out.push_str("term_background: 000000\n");
@@ -119,7 +121,7 @@ pub fn generate_lsb_release() -> String {
 }
 
 pub fn generate_fastfetch_logo() -> &'static str {
-    "   ┌────┬────┐\n   │    │    │\n   │    │    │\n ──┼────◈────┼──\n   │    │    │\n   │    │    │\n   └────┴────┘\n  Kyōkai [境界]\n"
+    "⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠟⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠙⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣿⣿⡟⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠹⣿⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣿⡟⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢹⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⡿⠀⠀⠀⠀⠀⠀⠀⠀⢰⣖⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⠇⠀⠀⠀⠀⠀⡀⠀⠀⣞⣿⢐⠄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⠀⠀⠀⠀⠀⢀⡆⢀⠸⠷⣿⣵⣃⣀⣀⡧⡼⠀⠀⠀⡆⠀⠀⠀⠀⠀⢸⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⠄⠀⠀⠀⢠⣠⣴⣶⣶⡾⣾⣿⣿⣿⣿⣿⣷⣿⣾⣶⣮⣤⠀⠀⠀⠀⢸⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⡇⠀⠀⠈⣿⡽⢋⠁⠁⣩⣷⣿⣿⣿⣿⣿⣷⣉⠉⠉⡻⢿⠀⠀⠀⠀⢸⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣧⠀⢦⢆⡿⣷⣿⣆⣢⣼⣿⣿⣿⣿⣿⣿⣿⣷⣠⣰⣿⣾⠀⠂⡀⠀⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣿⣄⠈⠳⡝⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠀⠂⠀⢠⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣿⣿⡄⠀⠀⠹⣿⣿⣿⣿⣿⣿⣿⣽⣿⣿⣿⣿⣿⣿⣿⠏⠀⠀⢠⣿⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡄⠀⠀⠘⢻⣿⣿⣿⣿⣿⣷⣿⣿⣿⣿⣿⡿⠋⠀⠀⠀⢸⣿⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣧⣧⣀⣀⢀⠈⢻⠿⣿⣿⣿⣿⣿⡿⣟⠉⠀⡀⠀⠀⠀⣻⣿⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠟⠛⢻⡻⣮⣽⡫⣯⡵⣯⣛⠿⠿⣿⡷⠀⠀⣿⣿⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠏⠀⠀⠀⠘⠙⠳⠵⠻⣮⣻⣾⠟⠀⠀⠈⡗⠀⢸⣿⣿⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠋⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⣿⣿⣿⠿⠋⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠻⢿⣿⣿⣿⣿⣿⣿⣿\n⣿⣿⣿⣿⠟⠉⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠙⠻⣿⣿⣿\n⣿⣿⣿⠋⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠘⣿⣿\n⣿⣿⡏⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢿⣿\n"
 }
 
 pub fn generate_fastfetch_config() -> &'static str {
@@ -129,20 +131,19 @@ pub fn generate_fastfetch_config() -> &'static str {
     "type": "file",
     "source": "/etc/kyokai/logo.txt",
     "padding": {
-      "top": 1,
+      "top": 0,
       "left": 1,
       "right": 3
     },
     "color": {
-      "1": "38;2;126;140;168",
-      "2": "38;2;168;59;74"
+      "1": "38;2;229;229;229"
     }
   },
   "display": {
     "separator": " :: ",
     "color": {
-      "keys": "38;2;111;163;136",
-      "title": "38;2;232;236;245"
+      "keys": "38;2;161;161;170",
+      "title": "38;2;255;255;255"
     }
   },
   "modules": [
@@ -316,20 +317,6 @@ fn write_target(rel: &str, content: &str) -> Result<(), String> {
     fs::write(&full, content).map_err(|e| format!("Failed to write {}: {}", full.display(), e))
 }
 
-fn session_command_for_desktop(id: &str) -> Option<&'static str> {
-    match id {
-        "hyprland" => Some("Hyprland"),
-        "niri" => Some("niri-session"),
-        "sway" => Some("sway"),
-        "river" => Some("river"),
-        "labwc" => Some("labwc"),
-        "wayfire" => Some("wayfire"),
-        "cage" => Some("cage foot"),
-        "weston" => Some("weston"),
-        _ => None,
-    }
-}
-
 fn ucode_filename(vendor: &str) -> Option<String> {
     match vendor {
         "intel" => Some("intel-ucode.img".to_string()),
@@ -366,8 +353,8 @@ pub fn run_install(
         .find(|d| d.path == target.disk_path())
         .map(|d| d.pt_type.as_str())
         .unwrap_or("gpt");
-    let desktop = find_desktop(&config.desktop_id);
-    let has_gui = desktop.id != "minimal-tty";
+    let (desktop_pkgs, chosen_dm, greetd_cmd) = resolve_desktop_selection(&config.desktop_ids);
+    let has_gui = config.desktop_ids.iter().any(|id| id != "minimal-tty");
     let mut pkgs: Vec<&str> = base_packages(
         config.kernel,
         &probe.cpu_vendor,
@@ -379,8 +366,8 @@ pub fn run_install(
             pkgs.push(p);
         }
     }
-    for p in desktop.packages {
-        if !pkgs.contains(p) {
+    for p in desktop_pkgs {
+        if !pkgs.contains(&p) {
             pkgs.push(p);
         }
     }
@@ -395,10 +382,25 @@ pub fn run_install(
     progress(0.14, "Ranking fastest Arch mirrors".to_string());
     let mut ranked_mirrorlist = String::new();
     if dry_run {
-        log("[dry-run] ranking top 5 Arch mirrors and selecting #1 fastest".to_string());
+        if let Some(m) = &config.selected_mirror_url {
+            log(format!("[dry-run] using selected mirror {}", m));
+        } else {
+            log("[dry-run] ranking top 5 Arch mirrors and selecting #1 fastest".to_string());
+        }
     } else {
         let candidates = crate::mirror::collect_candidates();
-        let top = crate::mirror::rank_mirrors(&candidates, 5);
+        let mut top = crate::mirror::rank_mirrors(&candidates, 5);
+        if let Some(preferred) = &config.selected_mirror_url {
+            top.retain(|m| &m.url != preferred);
+            top.insert(
+                0,
+                crate::mirror::RankedMirror {
+                    url: preferred.clone(),
+                    latency_ms: config.selected_mirror_ms.unwrap_or(0),
+                },
+            );
+            top.truncate(5);
+        }
         if !top.is_empty() {
             log(format!(
                 "Top mirror: {} ({} ms)",
@@ -406,8 +408,6 @@ pub fn run_install(
             ));
             ranked_mirrorlist = crate::mirror::render_mirrorlist(&top);
             let _ = fs::write("/etc/pacman.d/mirrorlist", &ranked_mirrorlist);
-        } else {
-            log("Mirror probe found no faster override; keeping current mirrorlist".to_string());
         }
     }
     check_cancel(&cancel)?;
@@ -492,7 +492,7 @@ pub fn run_install(
         )?;
         write_target(
             "/etc/xdg/autostart/kyokai-welcome.desktop",
-            "[Desktop Entry]\nType=Application\nName=Kyōkai Welcome\nExec=/usr/local/bin/kyokai-ctl welcome-desktop\nTerminal=false\nNoDisplay=true\n",
+            "[Desktop Entry]\nType=Application\nName=KyokaiLinux Welcome\nExec=/usr/local/bin/kyokai-ctl welcome-desktop\nTerminal=false\nNoDisplay=true\n",
         )?;
         write_target("/etc/systemd/zram-generator.conf", generate_zram_config())?;
         write_target(
@@ -542,15 +542,23 @@ pub fn run_install(
             write_target("/etc/snapper/configs/root", generate_snapper_config())?;
             write_target("/etc/conf.d/snapper", "SNAPPER_CONFIGS=\"root\"\n")?;
         }
-        if let Some(cmd) = session_command_for_desktop(desktop.id) {
-            write_target("/etc/greetd/config.toml", &generate_greetd_config(cmd))?;
+        if chosen_dm == Some("greetd") {
+            if let Some(cmd) = greetd_cmd {
+                write_target("/etc/greetd/config.toml", &generate_greetd_config(cmd))?;
+            }
         }
         if let Ok(self_ctl) = Path::new("/usr/local/bin/kyokai-ctl").canonicalize() {
             let dst = Path::new(MOUNT_ROOT).join("usr/local/bin/kyokai-ctl");
             if let Some(p) = dst.parent() {
                 let _ = fs::create_dir_all(p);
             }
-            let _ = fs::copy(self_ctl, dst);
+            let _ = fs::copy(self_ctl, &dst);
+            let link = Path::new(MOUNT_ROOT).join("usr/local/bin/kyokai-update");
+            let _ = fs::remove_file(&link);
+            #[cfg(unix)]
+            {
+                let _ = std::os::unix::fs::symlink("/usr/local/bin/kyokai-ctl", &link);
+            }
         }
         if matches!(
             config.gpu,
@@ -569,7 +577,7 @@ pub fn run_install(
             "[dry-run] timezone={}, user={}, enable NetworkManager, fstrim, paccache, btrfs timers",
             config.timezone, config.username
         ));
-        if let Some(dm) = desktop.display_manager {
+        if let Some(dm) = chosen_dm {
             log(format!("[dry-run] enable display manager {}", dm));
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
@@ -594,6 +602,7 @@ systemctl enable NetworkManager.service\n\
 systemctl enable earlyoom.service\n\
 systemctl enable irqbalance.service\n\
 systemctl enable ananicy-cpp.service\n\
+systemctl enable systemd-oomd.service\n\
 systemctl enable fstrim.timer\n\
 systemctl enable paccache.timer\n\
 systemctl enable kyokai-btrfs-scrub.timer\n\
@@ -610,7 +619,7 @@ systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.se
                 "systemctl enable snapper-cleanup.timer\n",
             );
         }
-        if let Some(dm) = desktop.display_manager {
+        if let Some(dm) = chosen_dm {
             chroot_script.push_str(&format!("systemctl enable {}.service\n", dm));
         }
         if config.gpu == GpuChoice::QemuVirtio {

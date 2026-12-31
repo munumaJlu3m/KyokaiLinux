@@ -1,10 +1,8 @@
 # KyokaiLinux — Screenshots
 
-All captures were taken in QEMU (`1280×800`, UEFI and Legacy BIOS) with a 40 GiB GPT disk simulating Windows (ESP + MSR + NTFS + Recovery + 37.1 GiB unallocated space).
+Captured in QEMU (`1280×800`, UEFI and Legacy BIOS) with a 40 GiB GPT disk simulating Windows (ESP + MSR + NTFS + Recovery + 37.1 GiB unallocated space).
 
-> Font note: plain Linux `fbcon` and Limine's built-in bitmap font only cover Latin/Cyrillic (`latarcyrheb-sun16`), so `日本語`/`中文` in the raw TTY language picker fall back cleanly to `Japanese (JA)` / `Chinese (ZH)` while desktop terminals render full CJK (including `Kyōkai [境界]` in `fastfetch`) via bundled `wqy-microhei`.
-
-## Limine Boot Menu (Legacy BIOS)
+## Limine Boot Menu (BIOS, monochrome without green hints)
 
 ![Limine BIOS](docs/screenshots/01-limine-bios.png)
 
@@ -14,37 +12,46 @@ All captures were taken in QEMU (`1280×800`, UEFI and Legacy BIOS) with a 40 Gi
 
 ## First-Boot Welcome (TTY)
 
-![First-boot welcome](docs/screenshots/03-welcome.png)
+![Welcome](docs/screenshots/03-welcome.png)
 
-## Fastfetch
+## Fastfetch (new braille portrait)
+
+Note: plain Linux `fbcon` bitmap font (`latarcyrheb-sun16`) lacks braille and CJK glyphs, so boxes appear here in raw TTY. Graphical terminals render both cleanly with bundled `wqy-microhei` and `ttf-dejavu`.
 
 ![Fastfetch](docs/screenshots/04-fastfetch.png)
 
 ## Installer — Language
 
-![Installer language](docs/screenshots/05-language.png)
+![Language](docs/screenshots/05-language.png)
 
-## Installer — Disk & Windows Dual-Boot
+## Installer — Where to install? (Windows dual-boot)
 
-![Installer disk](docs/screenshots/06-disk.png)
+![Disk](docs/screenshots/06-disk.png)
 
 ## Installer — Kernel
 
-![Installer kernel](docs/screenshots/07-kernel.png)
+![Kernel](docs/screenshots/07-kernel.png)
 
 ## Installer — Graphics
 
-![Installer graphics](docs/screenshots/08-gpu.png)
+![Graphics](docs/screenshots/08-gpu.png)
 
-## Installer — Environment (34 options)
+## Installer — Environments (multi-select)
 
-![Installer environment](docs/screenshots/09-desktop.png)
+![Environments](docs/screenshots/09-env.png)
 
-## Installer — Account & Snapper
+## Installer — Hostname / Username / Password
 
-![Installer account](docs/screenshots/10-account.png)
+![Hostname](docs/screenshots/10-hostname.png)
 
-## Installer — Confirm Plan
+## Installer — Snapshots
 
-![Installer confirm](docs/screenshots/11-confirm.png)
+![Snapshots](docs/screenshots/11-snapshots.png)
 
+## Installer — Download Mirror
+
+![Mirror](docs/screenshots/12-mirror.png)
+
+## Installer — Summary
+
+![Summary](docs/screenshots/13-summary.png)

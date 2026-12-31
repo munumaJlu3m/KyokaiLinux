@@ -1,81 +1,70 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>KyokaiLinux — Handbook</title>
-  <meta name="description" content="Handbook for KyokaiLinux, a minimalist Arch Linux fork with Btrfs zstd:3 and Limine.">
+  <meta name="description" content="Minimalist Arch Linux fork with Btrfs zstd:3, Limine, and safe dual-boot.">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="scanlines" aria-hidden="true"></div>
-
-  <header class="topbar">
-    <div class="horizon" aria-hidden="true">
-      <span class="horizon-node"></span>
-    </div>
-    <div class="topbar-inner">
-      <a class="brand" href="#overview">
-        <svg class="emblem" viewBox="0 0 64 40" width="38" height="24" aria-hidden="true">
-          <rect x="14" y="6" width="36" height="28" fill="none" stroke="currentColor" stroke-width="2"/>
-          <line x1="32" y1="6" x2="32" y2="34" stroke="currentColor" stroke-width="2"/>
-          <line x1="0" y1="20" x2="64" y2="20" stroke="#7e8ca8" stroke-width="2"/>
-          <polygon points="32,14 38,20 32,26 26,20" fill="#a83b4a"/>
+  <header class="header">
+    <div class="header-inner">
+      <a class="brand" href="#top">
+        <svg class="logo-mark" viewBox="0 0 36 24" width="28" height="19" aria-hidden="true">
+          <rect x="7" y="3" width="22" height="18" fill="none" stroke="currentColor" stroke-width="1.8" rx="1"/>
+          <line x1="18" y1="3" x2="18" y2="21" stroke="currentColor" stroke-width="1.5"/>
+          <line x1="0" y1="12" x2="36" y2="12" stroke="currentColor" stroke-width="1.8"/>
+          <polygon points="18,8.5 21.5,12 18,15.5 14.5,12" fill="currentColor"/>
         </svg>
-        <span class="brand-name">KyokaiLinux</span>
+        <span>KyokaiLinux</span>
       </a>
-      <nav class="lang-switch" aria-label="Language">
-        <button type="button" data-lang="en">EN</button>
-        <button type="button" data-lang="ru">RU</button>
-        <button type="button" data-lang="ja">JA</button>
-        <button type="button" data-lang="es">ES</button>
-        <button type="button" data-lang="zh">ZH</button>
-      </nav>
+
+      <div class="controls">
+        <div class="lang-group" role="group" aria-label="Language">
+          <button type="button" data-lang="en">EN</button>
+          <button type="button" data-lang="ru">RU</button>
+          <button type="button" data-lang="ja">JA</button>
+          <button type="button" data-lang="es">ES</button>
+          <button type="button" data-lang="zh">ZH</button>
+        </div>
+        <button type="button" class="theme-btn" id="theme-toggle" aria-label="Toggle theme">
+          <span id="theme-icon">Light</span>
+        </button>
+      </div>
     </div>
   </header>
 
-  <main class="shell">
-    <aside class="sidebar">
-      <div class="sidebar-label" id="nav-label">INDEX</div>
-      <nav id="toc" class="toc"></nav>
-      <div class="sidebar-meta">
-        <div><span>FS</span><strong>btrfs zstd:3</strong></div>
-        <div><span>BOOT</span><strong>limine</strong></div>
-        <div><span>LOCALE</span><strong>en_US.UTF-8</strong></div>
-        <div><span>AUDIO</span><strong>pipewire</strong></div>
+  <main id="top" class="page">
+    <section class="hero">
+      <div class="pill" id="hero-pill"></div>
+      <h1 id="hero-title">KyokaiLinux</h1>
+      <p class="subtitle" id="hero-lead"></p>
+      <div class="actions">
+        <a class="btn solid" href="https://github.com/munumaJlu3m/KyokaiLinux" target="_blank" rel="noopener" id="cta-github"></a>
+        <a class="btn ghost" href="https://t.me/kyokailinux" target="_blank" rel="noopener" id="cta-telegram"></a>
+        <a class="btn ghost" href="https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md" target="_blank" rel="noopener" id="cta-screens"></a>
       </div>
-    </aside>
+    </section>
 
-    <article class="content">
-      <section id="hero" class="hero">
-        <svg class="hero-emblem" viewBox="0 0 180 96" width="180" height="96" aria-hidden="true">
-          <line x1="0" y1="48" x2="180" y2="48" stroke="#4a526a" stroke-width="1.5"/>
-          <rect x="48" y="14" width="84" height="68" fill="#0d0f16" stroke="#7e8ca8" stroke-width="2"/>
-          <line x1="90" y1="14" x2="90" y2="82" stroke="#4a526a" stroke-width="1.5"/>
-          <line x1="16" y1="48" x2="164" y2="48" stroke="#7e8ca8" stroke-width="2"/>
-          <polygon points="90,39 99,48 90,57 81,48" fill="#a83b4a"/>
-        </svg>
-        <div class="eyebrow" id="hero-eyebrow"></div>
-        <h1 id="hero-title">KyokaiLinux</h1>
-        <p class="lead" id="hero-lead"></p>
-        <div class="cta-row">
-          <a class="btn primary" href="https://github.com/munumaJlu3m/KyokaiLinux" target="_blank" rel="noopener" id="cta-github"></a>
-          <a class="btn" href="https://t.me/kyokailinux" target="_blank" rel="noopener" id="cta-telegram"></a>
-          <a class="btn" href="https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md" target="_blank" rel="noopener" id="cta-screens"></a>
-        </div>
-      </section>
-
-      <div id="sections"></div>
-    </article>
+    <div class="layout">
+      <aside class="aside">
+        <div class="aside-title" id="nav-label">Contents</div>
+        <nav id="toc" class="toc"></nav>
+      </aside>
+      <div id="sections" class="articles"></div>
+    </div>
   </main>
 
   <footer class="footer">
-    <span>KyokaiLinux :: GPL-3.0-or-later</span>
-    <span class="footer-links">
-      <a href="https://github.com/munumaJlu3m/KyokaiLinux" target="_blank" rel="noopener">GitHub</a>
-      <a href="https://t.me/kyokailinux" target="_blank" rel="noopener">Telegram</a>
-      <a href="https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md" target="_blank" rel="noopener">Screens</a>
-    </span>
+    <div class="footer-inner">
+      <span>KyokaiLinux · GPL-3.0-or-later</span>
+      <div class="footer-links">
+        <a href="https://github.com/munumaJlu3m/KyokaiLinux" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://t.me/kyokailinux" target="_blank" rel="noopener">Telegram</a>
+        <a href="https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md" target="_blank" rel="noopener">Screenshots</a>
+      </div>
+    </div>
   </footer>
 
   <script src="app.js"></script>

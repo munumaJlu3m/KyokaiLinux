@@ -1,6 +1,6 @@
-use crate::catalog::DESKTOPS;
+use crate::catalog::{DESKTOPS, find_desktop};
 use crate::i18n::{UiLang, strings};
-use crate::model::{GpuChoice, KernelChoice, format_bytes};
+use crate::model::{GpuChoice, InstallTargetMode, KernelChoice, format_bytes};
 use crate::state::{App, Modal, Screen, TargetOption};
 use crate::theme;
 use ratatui::Frame;
@@ -15,72 +15,58 @@ pub fn draw(frame: &mut Frame, app: &App) {
     frame.render_widget(Block::default().style(theme::base()), root);
     let rows = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(1),
-            Constraint::Min(10),
-            Constraint::Length(1),
-        ])
+        .constraints([Constraint::Length(1), Constraint::Min(10)])
         .split(root);
-    draw_topbar(frame, rows[0], app);
+    frame.render_widget(Block::default().style(theme::bar()), rows[0]);
+    frame.render_widget(
+        Paragraph::new("kyokai install")
+            .style(theme::bar())
+            .alignment(Alignment::Center),
+        rows[0],
+    );
     let area = rows[1];
     match app.screen {
         Screen::Language => draw_language(frame, area, app),
         Screen::Disk => draw_disk(frame, area, app),
         Screen::Kernel => draw_kernel(frame, area, app),
         Screen::Gpu => draw_gpu(frame, area, app),
-        Screen::Desktop => draw_desktop(frame, area, app),
-        Screen::Account => draw_account(frame, area, app),
-        Screen::Confirm => draw_confirm(frame, area, app),
+        Screen::Environment => draw_env(frame, area, app),
+        Screen::Hostname => draw_text_input(
+            frame,
+            area,
+            app.screen.title(app.lang),
+            &app.config.hostname,
+            false,
+        ),
+        Screen::Username => draw_text_input(
+            frame,
+            area,
+            app.screen.title(app.lang),
+            &app.config.username,
+            false,
+        ),
+        Screen::Password => draw_text_input(
+            frame,
+            area,
+            app.screen.title(app.lang),
+            &app.config.password,
+            true,
+        ),
+        Screen::Timezone => draw_timezone(frame, area, app),
+        Screen::Snapshots => draw_snapshots(frame, area, app),
+        Screen::Mirror => draw_mirror(frame, area, app),
+        Screen::Summary => draw_summary(frame, area, app),
         Screen::Installing => draw_installing(frame, area, app),
         Screen::Done => draw_done(frame, area, app),
     }
-    draw_bottombar(frame, rows[2], app);
     if let Some(modal) = &app.modal {
         draw_modal(frame, root, app.lang, modal);
     }
 }
 
-fn draw_topbar(frame: &mut Frame, area: Rect, app: &App) {
-    let s = strings(app.lang);
-    let left = if app.dry_run {
-        format!(" {} [DRY-RUN]", s.bar_title)
-    } else {
-        format!(" {}", s.bar_title)
-    };
-    let right = format!("{} ", app.screen.title(app.lang));
-    let bar = Block::default().style(theme::bar());
-    frame.render_widget(bar, area);
-    frame.render_widget(
-        Paragraph::new(left).style(theme::bar()).alignment(Alignment::Left),
-        area,
-    );
-    frame.render_widget(
-        Paragraph::new(right).style(theme::bar()).alignment(Alignment::Right),
-        area,
-    );
-}
-
-fn draw_bottombar(frame: &mut Frame, area: Rect, app: &App) {
-    let s = strings(app.lang);
-    let hint = match app.screen {
-        Screen::Language => s.hint_lang,
-        Screen::Disk => s.hint_disk,
-        Screen::Kernel | Screen::Gpu => s.hint_list,
-        Screen::Desktop => s.hint_desktop,
-        Screen::Account => s.hint_account,
-        Screen::Confirm => s.hint_confirm,
-        Screen::Installing => s.hint_install,
-        Screen::Done => s.hint_done,
-    };
-    frame.render_widget(
-        Paragraph::new(format!(" {}", hint)).style(theme::muted()),
-        area,
-    );
-}
-
 fn centered_box(area: Rect, width: u16, height: u16) -> Rect {
-    let w = width.min(area.width.saturating_sub(2)).max(24);
-    let h = height.min(area.height.saturating_sub(2)).max(7);
+    let w = width.min(area.width.saturating_sub(2)).max(26);
+    let h = height.min(area.height.saturating_sub(2)).max(6);
     let x = area.x + (area.width.saturating_sub(w)) / 2;
     let y = area.y + (area.height.saturating_sub(h)) / 2;
     Rect {
@@ -91,7 +77,7 @@ fn centered_box(area: Rect, width: u16, height: u16) -> Rect {
     }
 }
 
-fn draw_dialog_shell(frame: &mut Frame, rect: Rect, title: &str) -> Rect {
+fn draw_shell(frame: &mut Frame, rect: Rect, title: &str) -> Rect {
     let outer = Block::default()
         .borders(Borders::ALL)
         .border_style(theme::border())
@@ -123,26 +109,29 @@ fn draw_dialog_shell(frame: &mut Frame, rect: Rect, title: &str) -> Rect {
 }
 
 fn draw_language(frame: &mut Frame, area: Rect, app: &App) {
-    let rect = centered_box(area, 36, 9);
-    let body = draw_dialog_shell(frame, rect, app.screen.title(app.lang));
+    let rect = centered_box(area, 34, 9);
+    let body = draw_shell(frame, rect, app.screen.title(app.lang));
     let items: Vec<ListItem> = UiLang::ALL
         .iter()
         .map(|l| ListItem::new(format!(" {}", l.display_name())))
         .collect();
     let mut state = ListState::default();
     state.select(Some(app.lang_cursor));
-    let list = List::new(items)
-        .style(theme::base())
-        .highlight_style(theme::selected());
-    frame.render_stateful_widget(list, body, &mut state);
+    frame.render_stateful_widget(
+        List::new(items)
+            .style(theme::base())
+            .highlight_style(theme::selected()),
+        body,
+        &mut state,
+    );
 }
 
 fn draw_disk(frame: &mut Frame, area: Rect, app: &App) {
     let s = strings(app.lang);
-    let row_count = app.target_options.len().max(2) as u16;
+    let rows = app.target_options.len().max(2) as u16;
     let extra = if !app.probe.windows_hosts.is_empty() { 2 } else { 0 };
-    let rect = centered_box(area, 64, row_count + 6 + extra);
-    let body = draw_dialog_shell(frame, rect, app.screen.title(app.lang));
+    let rect = centered_box(area, 62, rows + 6 + extra);
+    let body = draw_shell(frame, rect, app.screen.title(app.lang));
     let parts = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Min(2), Constraint::Length(extra)])
@@ -159,22 +148,37 @@ fn draw_disk(frame: &mut Frame, area: Rect, app: &App) {
                     windows_esp,
                     ..
                 } => {
-                    let tag = if windows_esp.is_some() {
-                        s.dualboot_tag
+                    if windows_esp.is_some() {
+                        ListItem::new(format!(
+                            " {} — {} ({})",
+                            s.disk_alongside_win,
+                            disk.path,
+                            format_bytes(*size_bytes)
+                        ))
                     } else {
-                        s.free_space_tag
-                    };
-                    ListItem::new(format!(" {} {} ({})", tag, disk.path, format_bytes(*size_bytes)))
+                        ListItem::new(format!(
+                            " {} — {} ({})",
+                            s.disk_free,
+                            disk.path,
+                            format_bytes(*size_bytes)
+                        ))
+                    }
                 }
                 TargetOption::UseCustomPartition { root_partition, .. } => {
-                    ListItem::new(format!(" {} {}", s.part_tag, root_partition))
+                    ListItem::new(format!(" {} — {}", s.disk_partition, root_partition))
                 }
-                TargetOption::LaunchCfdisk { disk } => {
-                    ListItem::new(format!(" {} {} ({})", s.cfdisk_tag, disk.path, format_bytes(disk.size_bytes)))
-                }
-                TargetOption::WipeEntireDisk { disk } => {
-                    ListItem::new(format!(" {} {} ({})", s.erase_tag, disk.path, format_bytes(disk.size_bytes)))
-                }
+                TargetOption::LaunchCfdisk { disk } => ListItem::new(format!(
+                    " {} — {} ({})",
+                    s.disk_cfdisk,
+                    disk.path,
+                    format_bytes(disk.size_bytes)
+                )),
+                TargetOption::WipeEntireDisk { disk } => ListItem::new(format!(
+                    " {} — {} ({})",
+                    s.disk_erase,
+                    disk.path,
+                    format_bytes(disk.size_bytes)
+                )),
             })
             .collect()
     };
@@ -182,84 +186,96 @@ fn draw_disk(frame: &mut Frame, area: Rect, app: &App) {
     if !app.target_options.is_empty() {
         state.select(Some(app.target_cursor));
     }
-    let list = List::new(items)
-        .style(theme::base())
-        .highlight_style(theme::selected());
-    frame.render_stateful_widget(list, parts[0], &mut state);
+    frame.render_stateful_widget(
+        List::new(items)
+            .style(theme::base())
+            .highlight_style(theme::selected()),
+        parts[0],
+        &mut state,
+    );
     if extra > 0 {
-        let note = Line::from(vec![
-            Span::styled(" ", theme::base()),
-            Span::styled(s.win_found, theme::muted()),
-        ]);
-        frame.render_widget(Paragraph::new(vec![Line::from(""), note]), parts[1]);
+        frame.render_widget(
+            Paragraph::new(vec![
+                Line::from(""),
+                Line::from(Span::styled(format!(" {}", s.disk_win_note), theme::muted())),
+            ]),
+            parts[1],
+        );
     }
 }
 
 fn draw_kernel(frame: &mut Frame, area: Rect, app: &App) {
-    let rect = centered_box(area, 48, 8);
-    let body = draw_dialog_shell(frame, rect, app.screen.title(app.lang));
+    let rect = centered_box(area, 36, 8);
+    let body = draw_shell(frame, rect, app.screen.title(app.lang));
     let items: Vec<ListItem> = KernelChoice::ALL
         .iter()
         .map(|k| ListItem::new(format!(" {}", k.label())))
         .collect();
     let mut state = ListState::default();
     state.select(Some(app.kernel_cursor));
-    let list = List::new(items)
-        .style(theme::base())
-        .highlight_style(theme::selected());
-    frame.render_stateful_widget(list, body, &mut state);
+    frame.render_stateful_widget(
+        List::new(items)
+            .style(theme::base())
+            .highlight_style(theme::selected()),
+        body,
+        &mut state,
+    );
 }
 
 fn draw_gpu(frame: &mut Frame, area: Rect, app: &App) {
     let suggested = crate::probe::suggest_gpu_choice(&app.probe.gpus);
-    let rect = centered_box(area, 56, 16);
-    let body = draw_dialog_shell(frame, rect, app.screen.title(app.lang));
+    let rect = centered_box(area, 48, 16);
+    let body = draw_shell(frame, rect, app.screen.title(app.lang));
     let items: Vec<ListItem> = GpuChoice::ALL
         .iter()
         .map(|g| {
-            let tag = if *g == suggested { " [AUTO]" } else { "" };
+            let tag = if *g == suggested { " (auto)" } else { "" };
             ListItem::new(format!(" {}{}", g.label(), tag))
         })
         .collect();
     let mut state = ListState::default();
     state.select(Some(app.gpu_cursor));
-    let list = List::new(items)
-        .style(theme::base())
-        .highlight_style(theme::selected());
-    frame.render_stateful_widget(list, body, &mut state);
+    frame.render_stateful_widget(
+        List::new(items)
+            .style(theme::base())
+            .highlight_style(theme::selected()),
+        body,
+        &mut state,
+    );
 }
 
-fn draw_desktop(frame: &mut Frame, area: Rect, app: &App) {
+fn draw_env(frame: &mut Frame, area: Rect, app: &App) {
     let s = strings(app.lang);
-    let rect = centered_box(area, 58, 18);
-    let body = draw_dialog_shell(frame, rect, app.screen.title(app.lang));
+    let rect = centered_box(area, 56, 18);
+    let body = draw_shell(frame, rect, app.screen.title(app.lang));
     let parts = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Min(3)])
         .split(body);
-    let cat = match app.desktop_category_filter {
+    let cat = match app.env_category {
         None => s.category_all,
         Some(c) => c.label(),
     };
-    let filter_text = if app.desktop_filter.is_empty() && !app.editing_filter {
-        format!(" {}: -   [{}]", s.filter_label, cat)
-    } else {
-        format!(
-            " {}: {}{}   [{}]",
-            s.filter_label,
-            app.desktop_filter,
-            if app.editing_filter { "_" } else { "" },
-            cat
-        )
-    };
-    frame.render_widget(Paragraph::new(filter_text).style(theme::muted()), parts[0]);
-    let indices = app.filtered_desktop_indices();
+    let head = format!(
+        " {}: {}   {}: {}{} [{}]",
+        s.env_selected,
+        app.selected_envs.len(),
+        s.filter_label,
+        app.env_filter,
+        if app.editing_filter { "_" } else { "" },
+        cat
+    );
+    frame.render_widget(Paragraph::new(head).style(theme::muted()), parts[0]);
+    let indices = app.filtered_env_indices();
     let items: Vec<ListItem> = indices
         .iter()
         .map(|&idx| {
             let d = &DESKTOPS[idx];
+            let checked = app.selected_envs.iter().any(|x| x == d.id);
+            let mark = if checked { "[x]" } else { "[ ]" };
             ListItem::new(format!(
-                " {:<18} {:<11} ~{} MiB",
+                " {} {:<16} {:<8} ~{} MiB",
+                mark,
                 d.name,
                 d.category.label(),
                 d.approx_mb
@@ -268,102 +284,204 @@ fn draw_desktop(frame: &mut Frame, area: Rect, app: &App) {
         .collect();
     let mut state = ListState::default();
     if !indices.is_empty() {
-        state.select(Some(app.desktop_cursor.min(indices.len() - 1)));
+        state.select(Some(app.env_cursor.min(indices.len() - 1)));
     }
-    let list = List::new(items)
-        .style(theme::base())
-        .highlight_style(theme::selected());
-    frame.render_stateful_widget(list, parts[1], &mut state);
+    frame.render_stateful_widget(
+        List::new(items)
+            .style(theme::base())
+            .highlight_style(theme::selected()),
+        parts[1],
+        &mut state,
+    );
 }
 
-fn draw_account(frame: &mut Frame, area: Rect, app: &App) {
-    let s = strings(app.lang);
-    let rect = centered_box(area, 62, 12);
-    let body = draw_dialog_shell(frame, rect, app.screen.title(app.lang));
-    let masked = if app.config.password.is_empty() {
-        "(min 4)".to_string()
+fn draw_text_input(frame: &mut Frame, area: Rect, title: &str, value: &str, masked: bool) {
+    let rect = centered_box(area, 44, 7);
+    let body = draw_shell(frame, rect, title);
+    let shown = if masked {
+        format!("{}_", "*".repeat(value.len()))
     } else {
-        "*".repeat(app.config.password.len())
+        format!("{}_", value)
     };
-    let rows = [
-        format!(" {:<32} {}", s.hostname, app.config.hostname),
-        format!(" {:<32} {}", s.username, app.config.username),
-        format!(" {:<32} {}", s.password, masked),
-        format!(" {:<32} {}", s.timezone, app.config.timezone),
-        format!(
-            " {:<32} {}",
-            s.snapper,
-            if app.config.enable_snapper { s.on } else { s.off }
-        ),
-        format!(" {:<32} {}", s.limine_timeout, app.config.limine_timeout),
-        format!(" {}", s.continue_row),
+    let lines = vec![
+        Line::from(""),
+        Line::from(Span::styled(shown, theme::title())),
     ];
-    let items: Vec<ListItem> = rows
+    frame.render_widget(
+        Paragraph::new(lines).alignment(Alignment::Center),
+        body,
+    );
+}
+
+fn draw_timezone(frame: &mut Frame, area: Rect, app: &App) {
+    let rect = centered_box(area, 46, 16);
+    let body = draw_shell(frame, rect, app.screen.title(app.lang));
+    let items: Vec<ListItem> = app
+        .probe
+        .timezones
         .iter()
-        .enumerate()
-        .map(|(i, text)| {
-            let suffix = if app.editing_text && app.system_cursor == i {
-                "_"
-            } else {
-                ""
-            };
-            ListItem::new(format!("{}{}", text, suffix))
-        })
+        .map(|z| ListItem::new(format!(" {}", z)))
         .collect();
     let mut state = ListState::default();
-    state.select(Some(app.system_cursor));
-    let list = List::new(items)
-        .style(theme::base())
-        .highlight_style(theme::selected());
-    frame.render_stateful_widget(list, body, &mut state);
+    if !items.is_empty() {
+        state.select(Some(app.tz_cursor.min(items.len() - 1)));
+    }
+    frame.render_stateful_widget(
+        List::new(items)
+            .style(theme::base())
+            .highlight_style(theme::selected()),
+        body,
+        &mut state,
+    );
 }
 
-fn draw_confirm(frame: &mut Frame, area: Rect, app: &App) {
+fn draw_snapshots(frame: &mut Frame, area: Rect, app: &App) {
     let s = strings(app.lang);
-    let box_w = 78.min(area.width.saturating_sub(2));
-    let inner_w = box_w.saturating_sub(4).max(20) as usize;
-    let mut wrapped_rows: u16 = 0;
-    for step in &app.plan_cache {
-        let tag = if step.destructive {
-            s.destructive_tag
-        } else {
-            s.safe_tag
-        };
-        let line_len = tag.chars().count() + 1 + step.detail.chars().count();
-        wrapped_rows += line_len.div_ceil(inner_w).max(1) as u16;
+    let rect = centered_box(area, 46, 7);
+    let body = draw_shell(frame, rect, app.screen.title(app.lang));
+    let items = vec![
+        ListItem::new(format!(" {}", s.snap_on)),
+        ListItem::new(format!(" {}", s.snap_off)),
+    ];
+    let mut state = ListState::default();
+    state.select(Some(app.snap_cursor));
+    frame.render_stateful_widget(
+        List::new(items)
+            .style(theme::base())
+            .highlight_style(theme::selected()),
+        body,
+        &mut state,
+    );
+}
+
+fn short_mirror_host(url: &str) -> String {
+    let no_proto = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .unwrap_or(url);
+    no_proto.split('/').next().unwrap_or(no_proto).to_string()
+}
+
+fn draw_mirror(frame: &mut Frame, area: Rect, app: &App) {
+    let s = strings(app.lang);
+    let mut items = vec![ListItem::new(format!(" {}", s.mirror_auto))];
+    for m in &app.mirror_options {
+        items.push(ListItem::new(format!(
+            " {} ({} ms)",
+            short_mirror_host(&m.url),
+            m.latency_ms
+        )));
     }
-    let rect = centered_box(area, box_w, wrapped_rows + 8);
-    let body = draw_dialog_shell(frame, rect, app.screen.title(app.lang));
-    let mut lines = Vec::new();
-    for step in &app.plan_cache {
-        let tag = if step.destructive {
-            s.destructive_tag
-        } else {
-            s.safe_tag
-        };
-        lines.push(Line::from(vec![
-            Span::styled(format!("{} ", tag), theme::title()),
-            Span::styled(step.detail.clone(), theme::base()),
-        ]));
+    let rect = centered_box(area, 52, (items.len() as u16) + 5);
+    let body = draw_shell(frame, rect, app.screen.title(app.lang));
+    let mut state = ListState::default();
+    state.select(Some(app.mirror_cursor.min(items.len() - 1)));
+    frame.render_stateful_widget(
+        List::new(items)
+            .style(theme::base())
+            .highlight_style(theme::selected()),
+        body,
+        &mut state,
+    );
+}
+
+fn disk_summary_value(target: Option<&InstallTargetMode>) -> String {
+    match target {
+        Some(InstallTargetMode::UseFreeSpace {
+            disk_path,
+            size_bytes,
+            windows_esp,
+            ..
+        }) => {
+            if windows_esp.is_some() {
+                format!("{} ({}, alongside Windows)", disk_path, format_bytes(*size_bytes))
+            } else {
+                format!("{} ({} free)", disk_path, format_bytes(*size_bytes))
+            }
+        }
+        Some(InstallTargetMode::WipeEntireDisk {
+            disk_path,
+            size_bytes,
+        }) => format!("{} (erase {})", disk_path, format_bytes(*size_bytes)),
+        Some(InstallTargetMode::CustomPartitioned { root_partition, .. }) => root_partition.clone(),
+        None => "-".to_string(),
     }
-    lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled(s.mirror_hint, theme::muted())));
-    lines.push(Line::from(Span::styled(
-        s.press_enter_install,
-        theme::title(),
-    )));
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), body);
+}
+
+fn draw_summary(frame: &mut Frame, area: Rect, app: &App) {
+    let s = strings(app.lang);
+    let env_names: Vec<&str> = app
+        .config
+        .desktop_ids
+        .iter()
+        .map(|id| find_desktop(id).name)
+        .collect();
+    let mirror_txt = match (&app.config.selected_mirror_url, app.config.selected_mirror_ms) {
+        (Some(url), Some(ms)) => format!("{} ({} ms)", short_mirror_host(url), ms),
+        (Some(url), None) => short_mirror_host(url),
+        _ => s.mirror_auto.to_string(),
+    };
+    let rows = vec![
+        (s.lbl_disk, disk_summary_value(app.config.target.as_ref())),
+        (s.lbl_boot, format!("Limine ({})", app.config.firmware.label())),
+        (s.lbl_fs, "Btrfs (zstd:3)".to_string()),
+        (s.lbl_kernel, app.config.kernel.label().to_string()),
+        (s.lbl_gpu, app.config.gpu.label().to_string()),
+        (s.lbl_env, env_names.join(", ")),
+        (s.lbl_mirror, mirror_txt),
+        (s.lbl_host, app.config.hostname.clone()),
+        (s.lbl_user, app.config.username.clone()),
+        (s.lbl_pass, "*".repeat(app.config.password.len().min(12))),
+        (s.lbl_tz, app.config.timezone.clone()),
+        (
+            s.lbl_snap,
+            if app.config.enable_snapper {
+                s.on.to_string()
+            } else {
+                s.off.to_string()
+            },
+        ),
+    ];
+    let rect = centered_box(area, 66, (rows.len() as u16) + 8);
+    let body = draw_shell(frame, rect, app.screen.title(app.lang));
+    let parts = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(4), Constraint::Length(1), Constraint::Length(2)])
+        .split(body);
+    let lines: Vec<Line> = rows
+        .into_iter()
+        .map(|(k, v)| {
+            Line::from(vec![
+                Span::styled(format!("{:<18}", k), theme::muted()),
+                Span::styled(v, theme::base()),
+            ])
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), parts[0]);
+    let btns = vec![
+        ListItem::new(format!(" {}", s.btn_install)),
+        ListItem::new(format!(" {}", s.btn_back)),
+    ];
+    let mut state = ListState::default();
+    state.select(Some(app.summary_cursor));
+    frame.render_stateful_widget(
+        List::new(btns)
+            .style(theme::base())
+            .highlight_style(theme::selected()),
+        parts[2],
+        &mut state,
+    );
 }
 
 fn draw_installing(frame: &mut Frame, area: Rect, app: &App) {
-    let rect = centered_box(area, 68, 14);
-    let body = draw_dialog_shell(frame, rect, app.screen.title(app.lang));
+    let rect = centered_box(area, 64, 12);
+    let body = draw_shell(frame, rect, app.screen.title(app.lang));
     let parts = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1),
             Constraint::Length(1),
-            Constraint::Min(3),
+            Constraint::Min(2),
         ])
         .split(body);
     let ratio = app.install_progress.clamp(0.0, 1.0);
@@ -384,8 +502,8 @@ fn draw_installing(frame: &mut Frame, area: Rect, app: &App) {
 
 fn draw_done(frame: &mut Frame, area: Rect, app: &App) {
     let s = strings(app.lang);
-    let rect = centered_box(area, 56, 9);
-    let body = draw_dialog_shell(frame, rect, app.screen.title(app.lang));
+    let rect = centered_box(area, 52, 8);
+    let body = draw_shell(frame, rect, app.screen.title(app.lang));
     let mut lines = vec![Line::from("")];
     if app.install_done_ok {
         lines.push(Line::from(Span::styled(s.done_ok, theme::title())));
@@ -415,25 +533,25 @@ fn draw_done(frame: &mut Frame, area: Rect, app: &App) {
 
 fn draw_modal(frame: &mut Frame, root: Rect, lang: UiLang, modal: &Modal) {
     let s = strings(lang);
-    let rect = centered_box(root, 56, 9);
+    let rect = centered_box(root, 50, 8);
     frame.render_widget(Clear, rect);
-    let (title, body, keys) = match modal {
-        Modal::ConfirmCancelInstall => (s.modal_cancel_title, s.modal_cancel_body.to_string(), s.modal_cancel_keys),
-        Modal::ConfirmQuitRollback => (s.modal_quit_title, s.modal_quit_body.to_string(), s.modal_quit_keys),
+    let (title, body, foot) = match modal {
+        Modal::ConfirmCancelInstall => (s.modal_cancel_title, s.modal_cancel_body.to_string(), s.yes_no),
+        Modal::ConfirmQuitRollback => (s.modal_quit_title, s.modal_quit_body.to_string(), s.yes_no),
         Modal::ConfirmWipe { disk_path, size_bytes } => (
             s.modal_wipe_title,
             format!("{} ({} {})", s.modal_wipe_body, disk_path, format_bytes(*size_bytes)),
-            s.modal_wipe_keys,
+            s.yes_no,
         ),
-        Modal::ErrorBanner(msg) => (s.modal_error_title, msg.clone(), s.modal_dismiss),
-        Modal::Notice(msg) => (s.modal_notice_title, msg.clone(), s.modal_dismiss),
+        Modal::ErrorBanner(msg) => (s.modal_error_title, msg.clone(), "Enter"),
+        Modal::Notice(msg) => (s.modal_notice_title, msg.clone(), "Enter"),
     };
-    let inner = draw_dialog_shell(frame, rect, title);
+    let inner = draw_shell(frame, rect, title);
     let lines = vec![
         Line::from(""),
         Line::from(Span::styled(body, theme::base())),
         Line::from(""),
-        Line::from(Span::styled(keys, theme::muted())),
+        Line::from(Span::styled(foot, theme::muted())),
     ];
     frame.render_widget(
         Paragraph::new(lines)

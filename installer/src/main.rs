@@ -27,11 +27,11 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
 
-use crate::disk::{RollbackStack, backup_partition_table, build_plan};
+use crate::disk::{RollbackStack, backup_partition_table};
 use crate::install::run_install;
-use crate::model::{DesktopCategory, InstallTargetMode, OS_NAME};
+use crate::model::{DesktopCategory, OS_NAME};
 use crate::probe::probe_system;
-use crate::state::{App, InstallMessage, Modal, Screen, SystemField};
+use crate::state::{App, InstallMessage, Modal, Screen};
 
 fn apply_linux_vt_monochrome() {
     if env::var("TERM").as_deref() == Ok("linux") {
@@ -96,23 +96,6 @@ fn cycle_category(current: Option<DesktopCategory>) -> Option<DesktopCategory> {
     }
 }
 
-fn adjust_timezone(app: &mut App, forward: bool) {
-    if app.probe.timezones.is_empty() {
-        return;
-    }
-    let len = app.probe.timezones.len();
-    if forward {
-        app.tz_cursor = (app.tz_cursor + 1) % len;
-    } else {
-        app.tz_cursor = if app.tz_cursor == 0 {
-            len - 1
-        } else {
-            app.tz_cursor - 1
-        };
-    }
-    app.config.timezone = app.probe.timezones[app.tz_cursor].clone();
-}
-
 fn handle_modal_key(app: &mut App, code: KeyCode) {
     let Some(modal) = app.modal.clone() else {
         return;
@@ -147,7 +130,6 @@ fn handle_modal_key(app: &mut App, code: KeyCode) {
         Modal::ConfirmWipe { .. } => match code {
             KeyCode::Char('y') | KeyCode::Char('Y') => {
                 app.modal = None;
-                app.refresh_plan();
                 app.screen = Screen::Kernel;
             }
             KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
@@ -179,38 +161,36 @@ fn handle_key(app: &mut App, code: KeyCode, mods: KeyModifiers) {
         handle_modal_key(app, code);
         return;
     }
-    if app.screen == Screen::Desktop && app.editing_filter {
+    if app.screen == Screen::Environment && app.editing_filter {
         match code {
             KeyCode::Esc | KeyCode::Enter => {
                 app.editing_filter = false;
             }
             KeyCode::Backspace => {
-                app.desktop_filter.pop();
-                app.desktop_cursor = 0;
+                app.env_filter.pop();
+                app.env_cursor = 0;
             }
             KeyCode::Char(c) => {
-                app.desktop_filter.push(c);
-                app.desktop_cursor = 0;
+                app.env_filter.push(c);
+                app.env_cursor = 0;
             }
             _ => {}
         }
         return;
     }
-    if app.screen == Screen::Account && app.editing_text {
-        let field = SystemField::ALL[app.system_cursor];
-        let target = match field {
-            SystemField::Hostname => &mut app.config.hostname,
-            SystemField::Username => &mut app.config.username,
-            SystemField::Password => &mut app.config.password,
-            _ => {
-                app.editing_text = false;
-                return;
-            }
+    if matches!(
+        app.screen,
+        Screen::Hostname | Screen::Username | Screen::Password
+    ) {
+        let target = match app.screen {
+            Screen::Hostname => &mut app.config.hostname,
+            Screen::Username => &mut app.config.username,
+            Screen::Password => &mut app.config.password,
+            _ => unreachable!(),
         };
         match code {
-            KeyCode::Esc | KeyCode::Enter => {
-                app.editing_text = false;
-            }
+            KeyCode::Esc => app.go_back(),
+            KeyCode::Enter => app.advance(),
             KeyCode::Backspace => {
                 target.pop();
             }
@@ -233,56 +213,17 @@ fn handle_key(app: &mut App, code: KeyCode, mods: KeyModifiers) {
         KeyCode::Char('r') if app.screen == Screen::Disk => {
             app.refresh_probe(probe_system());
         }
-        KeyCode::Char('/') if app.screen == Screen::Desktop => {
+        KeyCode::Char('/') if app.screen == Screen::Environment => {
             app.editing_filter = true;
         }
-        KeyCode::Tab if app.screen == Screen::Desktop => {
-            app.desktop_category_filter = cycle_category(app.desktop_category_filter);
-            app.desktop_cursor = 0;
+        KeyCode::Tab if app.screen == Screen::Environment => {
+            app.env_category = cycle_category(app.env_category);
+            app.env_cursor = 0;
         }
-        KeyCode::Left if app.screen == Screen::Account => {
-            match SystemField::ALL[app.system_cursor] {
-                SystemField::Timezone => adjust_timezone(app, false),
-                SystemField::Snapper => app.config.enable_snapper = !app.config.enable_snapper,
-                SystemField::LimineTimeout => {
-                    app.config.limine_timeout = app.config.limine_timeout.saturating_sub(1);
-                }
-                _ => {}
-            }
+        KeyCode::Char(' ') if app.screen == Screen::Environment => {
+            app.toggle_current_env();
         }
-        KeyCode::Right if app.screen == Screen::Account => {
-            match SystemField::ALL[app.system_cursor] {
-                SystemField::Timezone => adjust_timezone(app, true),
-                SystemField::Snapper => app.config.enable_snapper = !app.config.enable_snapper,
-                SystemField::LimineTimeout => {
-                    app.config.limine_timeout = (app.config.limine_timeout + 1).min(30);
-                }
-                _ => {}
-            }
-        }
-        KeyCode::Char(' ') if app.screen == Screen::Account => {
-            if SystemField::ALL[app.system_cursor] == SystemField::Snapper {
-                app.config.enable_snapper = !app.config.enable_snapper;
-            }
-        }
-        KeyCode::Enter => {
-            if app.screen == Screen::Account {
-                match SystemField::ALL[app.system_cursor] {
-                    SystemField::Hostname | SystemField::Username | SystemField::Password => {
-                        app.editing_text = true;
-                    }
-                    SystemField::Snapper => {
-                        app.config.enable_snapper = !app.config.enable_snapper;
-                    }
-                    SystemField::Timezone | SystemField::LimineTimeout => {
-                        app.move_down();
-                    }
-                    SystemField::Continue => app.advance(),
-                }
-            } else {
-                app.advance();
-            }
-        }
+        KeyCode::Enter => app.advance(),
         _ => {}
     }
 }
@@ -325,35 +266,6 @@ fn spawn_installer(app: &mut App) -> Receiver<InstallMessage> {
     rx
 }
 
-fn print_plan_cli() {
-    let probe = probe_system();
-    let mut cfg = crate::model::InstallConfig::default();
-    cfg.firmware = probe.firmware;
-    cfg.gpu = probe::suggest_gpu_choice(&probe.gpus);
-    if let Some(d) = probe.disks.first() {
-        cfg.target = Some(InstallTargetMode::WipeEntireDisk {
-            disk_path: d.path.clone(),
-            size_bytes: d.size_bytes,
-        });
-    }
-    println!("{} — plan preview", OS_NAME);
-    println!("Firmware : {}", probe.firmware.label());
-    println!("CPU      : {}", probe.cpu_vendor);
-    println!("RAM      : {} MiB", probe.total_ram_mib);
-    println!("Disks    : {}", probe.disks.len());
-    println!("GPUs     : {}", probe.gpus.len());
-    println!("Windows  : {}", probe.windows_hosts.len());
-    for (i, step) in build_plan(&cfg).iter().enumerate() {
-        println!(
-            "{}. [{}] {} — {}",
-            i + 1,
-            if step.destructive { "ERASE" } else { "SAFE" },
-            step.stage,
-            step.detail
-        );
-    }
-}
-
 fn run_recover_cli() -> io::Result<()> {
     match RollbackStack::load_from_disk() {
         Some(mut stack) => {
@@ -373,11 +285,18 @@ fn run_recover_cli() -> io::Result<()> {
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version" || a == "-V") {
-        println!("{} installer 0.2.0", OS_NAME);
+        println!("{} installer 0.3.0", OS_NAME);
         return Ok(());
     }
     if args.iter().any(|a| a == "--plan") {
-        print_plan_cli();
+        let probe = probe_system();
+        println!("{} probe", OS_NAME);
+        println!("Firmware : {}", probe.firmware.label());
+        println!("CPU      : {}", probe.cpu_vendor);
+        println!("RAM      : {} MiB", probe.total_ram_mib);
+        println!("Disks    : {}", probe.disks.len());
+        println!("GPUs     : {}", probe.gpus.len());
+        println!("Windows  : {}", probe.windows_hosts.len());
         return Ok(());
     }
     if args.iter().any(|a| a == "--recover") {

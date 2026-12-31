@@ -98,6 +98,8 @@ fn render_limine(meta: &BootMeta, snapshots: &[SnapshotRef]) -> String {
     out.push_str("remember_last_entry: yes\n");
     out.push_str("interface_branding: KyokaiLinux\n");
     out.push_str("interface_branding_colour: e5e5e5\n");
+    out.push_str("interface_help_hidden: yes\n");
+    out.push_str("interface_help_colour: 888888\n");
     out.push_str("term_palette: 000000;cccccc;cccccc;cccccc;666666;aaaaaa;bbbbbb;e5e5e5\n");
     out.push_str("term_palette_bright: 888888;ffffff;e5e5e5;e5e5e5;999999;cccccc;dddddd;ffffff\n");
     out.push_str("term_background: 000000\n");
@@ -189,6 +191,7 @@ fn cmd_welcome(once: bool) -> Result<(), String> {
     println!("  Discord   :: {}", DISCORD_INFO);
     println!();
     println!("  Commands:");
+    println!("    kyokai-update             update configs from GitHub");
     println!("    kyokai-ctl status         filesystem, zram, timers");
     println!("    kyokai-ctl clean          prune cache, logs, orphans");
     println!("    kyokai-ctl rank-mirrors   pick top 5 fastest mirrors");
@@ -381,25 +384,125 @@ fn cmd_status() -> Result<(), String> {
             "earlyoom",
             "irqbalance",
             "ananicy-cpp",
+            "systemd-oomd",
         ])
         .status();
     Ok(())
 }
 
+fn is_root() -> bool {
+    Command::new("id")
+        .arg("-u")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
+        .unwrap_or(false)
+}
+
+fn cmd_update() -> Result<(), String> {
+    if !is_root() {
+        return Err("Run as root: sudo kyokai-update".to_string());
+    }
+    let raw_base = "https://raw.githubusercontent.com/munumaJlu3m/KyokaiLinux/main";
+    let targets = [
+        ("system/os-release", "/etc/os-release"),
+        ("system/lsb-release", "/etc/lsb-release"),
+        ("system/issue", "/etc/issue"),
+        ("system/fastfetch/config.jsonc", "/etc/fastfetch/config.jsonc"),
+        ("system/fastfetch/logo.txt", "/etc/kyokai/logo.txt"),
+        ("system/pacman.d/hooks/90-kyokai-limine.hook", "/etc/pacman.d/hooks/90-kyokai-limine.hook"),
+        ("system/pacman.d/hooks/95-kyokai-paccache.hook", "/etc/pacman.d/hooks/95-kyokai-paccache.hook"),
+        ("system/sysctl.d/99-kyokai.conf", "/etc/sysctl.d/99-kyokai.conf"),
+        ("system/systemd/zram-generator.conf", "/etc/systemd/zram-generator.conf"),
+        ("system/systemd/journald.conf.d/00-kyokai.conf", "/etc/systemd/journald.conf.d/00-kyokai.conf"),
+        ("system/systemd/oomd.conf.d/00-kyokai.conf", "/etc/systemd/oomd.conf.d/00-kyokai.conf"),
+        ("system/systemd/system.conf.d/00-kyokai.conf", "/etc/systemd/system.conf.d/00-kyokai.conf"),
+        ("system/default/earlyoom", "/etc/default/earlyoom"),
+        ("system/systemd/timers/kyokai-btrfs-scrub.service", "/etc/systemd/system/kyokai-btrfs-scrub.service"),
+        ("system/systemd/timers/kyokai-btrfs-scrub.timer", "/etc/systemd/system/kyokai-btrfs-scrub.timer"),
+        ("system/systemd/timers/kyokai-btrfs-balance.service", "/etc/systemd/system/kyokai-btrfs-balance.service"),
+        ("system/systemd/timers/kyokai-btrfs-balance.timer", "/etc/systemd/system/kyokai-btrfs-balance.timer"),
+        ("system/systemd/timers/kyokai-cleanup.service", "/etc/systemd/system/kyokai-cleanup.service"),
+        ("system/systemd/timers/kyokai-cleanup.timer", "/etc/systemd/system/kyokai-cleanup.timer"),
+    ];
+    let mut updated = 0usize;
+    let mut failed = 0usize;
+    println!("Updating KyokaiLinux configs from GitHub...");
+    for (rel, dst) in targets {
+        let url = format!("{}/{}", raw_base, rel);
+        let tmp = format!("{}.kyokai-tmp", dst);
+        if let Some(parent) = Path::new(dst).parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let ok = Command::new("curl")
+            .args(["-fsSL", "--max-time", "10", "-o", &tmp, &url])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if ok {
+            let size = fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
+            if size > 0 {
+                if fs::rename(&tmp, dst).is_ok() {
+                    updated += 1;
+                    continue;
+                }
+            }
+            let _ = fs::remove_file(&tmp);
+        }
+        failed += 1;
+        eprintln!("  skipped: {}", rel);
+    }
+    let _ = Command::new("systemctl").args(["daemon-reload"]).status();
+    if Path::new(BOOT_META_PATH).exists() {
+        let _ = cmd_limine_sync();
+    }
+    let has_kyokai_repo = fs::read_to_string("/etc/pacman.conf")
+        .map(|c| c.lines().any(|l| l.trim() == "[kyokai]"))
+        .unwrap_or(false);
+    if has_kyokai_repo {
+        let repo_ok = Command::new("curl")
+            .args([
+                "-fsIL",
+                "--max-time",
+                "5",
+                "https://munumajlu3m.github.io/KyokaiLinux/repo/x86_64/kyokai.db",
+            ])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if repo_ok {
+            let _ = Command::new("pacman")
+                .args(["-Sy", "--needed", "--noconfirm", "kyokai/kyokai-core"])
+                .status();
+        }
+    }
+    println!("Updated {} file(s), {} skipped.", updated, failed);
+    if updated == 0 && failed > 0 {
+        return Err("No files could be downloaded from GitHub".to_string());
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
+    let prog = env::args().next().unwrap_or_default();
     let args: Vec<String> = env::args().skip(1).collect();
-    let res = match args.first().map(|s| s.as_str()) {
-        Some("limine-sync") => cmd_limine_sync(),
-        Some("rank-mirrors") => cmd_rank_mirrors(),
-        Some("clean") => cmd_clean(args.iter().any(|a| a == "--auto")),
-        Some("snapshot-list") => cmd_snapshot_list(),
-        Some("status") => cmd_status(),
-        Some("welcome") => cmd_welcome(args.iter().any(|a| a == "--once")),
-        Some("welcome-desktop") => cmd_welcome_desktop(),
-        _ => {
-            println!("KyokaiLinux control utility");
-            println!("Usage: kyokai-ctl <welcome [--once]|welcome-desktop|limine-sync|rank-mirrors|clean [--auto]|snapshot-list|status>");
-            Ok(())
+    let is_update_alias = prog.ends_with("kyokai-update") || prog.ends_with("kuokai-update");
+    let res = if is_update_alias {
+        cmd_update()
+    } else {
+        match args.first().map(|s| s.as_str()) {
+            Some("limine-sync") => cmd_limine_sync(),
+            Some("rank-mirrors") => cmd_rank_mirrors(),
+            Some("update") => cmd_update(),
+            Some("clean") => cmd_clean(args.iter().any(|a| a == "--auto")),
+            Some("snapshot-list") => cmd_snapshot_list(),
+            Some("status") => cmd_status(),
+            Some("welcome") => cmd_welcome(args.iter().any(|a| a == "--once")),
+            Some("welcome-desktop") => cmd_welcome_desktop(),
+            _ => {
+                println!("KyokaiLinux control utility");
+                println!("Usage: kyokai-ctl <update|welcome [--once]|welcome-desktop|limine-sync|rank-mirrors|clean [--auto]|snapshot-list|status>");
+                Ok(())
+            }
         }
     };
     match res {

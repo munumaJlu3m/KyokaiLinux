@@ -16,6 +16,7 @@ build() {
 package() {
     local root="$startdir/.."
     install -Dm755 "$root/installer/target/release/kyokai-ctl" "$pkgdir/usr/local/bin/kyokai-ctl"
+    ln -sf /usr/local/bin/kyokai-ctl "$pkgdir/usr/local/bin/kyokai-update"
     install -Dm644 "$root/system/os-release" "$pkgdir/etc/os-release"
     install -Dm644 "$root/system/lsb-release" "$pkgdir/etc/lsb-release"
     install -Dm644 "$root/system/issue" "$pkgdir/etc/issue"

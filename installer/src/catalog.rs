@@ -7,7 +7,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
         category: DesktopCategory::Minimal,
         packages: &[],
         display_manager: None,
-        summary: "Pure console KyokaiLinux. Zero GUI bloat, maximum control.",
         approx_mb: 0,
     },
     DesktopEntry {
@@ -26,7 +25,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "greetd-tuigreet",
         ],
         display_manager: Some("greetd"),
-        summary: "Dynamic tiling Wayland compositor with smooth animations.",
         approx_mb: 420,
     },
     DesktopEntry {
@@ -45,7 +43,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "greetd-tuigreet",
         ],
         display_manager: Some("greetd"),
-        summary: "Scrollable-tiling Wayland compositor designed for focus.",
         approx_mb: 340,
     },
     DesktopEntry {
@@ -67,7 +64,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "greetd-tuigreet",
         ],
         display_manager: Some("greetd"),
-        summary: "Battle-tested i3-compatible tiling Wayland compositor.",
         approx_mb: 280,
     },
     DesktopEntry {
@@ -84,7 +80,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "greetd-tuigreet",
         ],
         display_manager: Some("greetd"),
-        summary: "Dynamic tiling Wayland compositor configured via shell.",
         approx_mb: 240,
     },
     DesktopEntry {
@@ -102,7 +97,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "greetd-tuigreet",
         ],
         display_manager: Some("greetd"),
-        summary: "Lightweight stacking Wayland compositor inspired by Openbox.",
         approx_mb: 230,
     },
     DesktopEntry {
@@ -119,7 +113,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "greetd-tuigreet",
         ],
         display_manager: Some("greetd"),
-        summary: "3D modular Wayland compositor with classic effects.",
         approx_mb: 310,
     },
     DesktopEntry {
@@ -128,7 +121,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
         category: DesktopCategory::WaylandCompositor,
         packages: &["cage", "foot", "greetd", "greetd-tuigreet"],
         display_manager: Some("greetd"),
-        summary: "Minimal single-window Wayland kiosk compositor.",
         approx_mb: 160,
     },
     DesktopEntry {
@@ -137,7 +129,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
         category: DesktopCategory::WaylandCompositor,
         packages: &["weston", "foot", "greetd", "greetd-tuigreet"],
         display_manager: Some("greetd"),
-        summary: "Reference Wayland compositor built for minimalism.",
         approx_mb: 190,
     },
     DesktopEntry {
@@ -146,7 +137,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
         category: DesktopCategory::DesktopEnvironment,
         packages: &["plasma-meta", "konsole", "dolphin", "sddm"],
         display_manager: Some("sddm"),
-        summary: "Modern full-featured desktop environment with Wayland default.",
         approx_mb: 1450,
     },
     DesktopEntry {
@@ -155,7 +145,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
         category: DesktopCategory::DesktopEnvironment,
         packages: &["gnome", "gdm", "gnome-terminal"],
         display_manager: Some("gdm"),
-        summary: "Clean opinionated desktop built around workspaces.",
         approx_mb: 1380,
     },
     DesktopEntry {
@@ -169,7 +158,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "cosmic-greeter",
         ],
         display_manager: Some("cosmic-greeter"),
-        summary: "Rust-built desktop environment with native tiling.",
         approx_mb: 980,
     },
     DesktopEntry {
@@ -184,7 +172,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "alacritty",
         ],
         display_manager: Some("lightdm"),
-        summary: "Classic lightweight modular X11 desktop built to last.",
         approx_mb: 580,
     },
     DesktopEntry {
@@ -200,7 +187,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "alacritty",
         ],
         display_manager: Some("lightdm"),
-        summary: "Traditional desktop layout with familiar Windows-like workflow.",
         approx_mb: 720,
     },
     DesktopEntry {
@@ -215,7 +201,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "alacritty",
         ],
         display_manager: Some("lightdm"),
-        summary: "Lightweight traditional desktop continuation of GNOME 2.",
         approx_mb: 690,
     },
     DesktopEntry {
@@ -231,7 +216,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "alacritty",
         ],
         display_manager: Some("lightdm"),
-        summary: "Sleek minimalist desktop featuring the Raven sidebar.",
         approx_mb: 640,
     },
     DesktopEntry {
@@ -246,7 +230,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "alacritty",
         ],
         display_manager: Some("sddm"),
-        summary: "Featherweight Qt desktop ideal for older or lean systems.",
         approx_mb: 480,
     },
     DesktopEntry {
@@ -260,7 +243,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "xorg-server",
         ],
         display_manager: Some("lightdm"),
-        summary: "Ultra-light GTK desktop with minimal RAM usage.",
         approx_mb: 320,
     },
     DesktopEntry {
@@ -275,7 +257,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "xorg-server",
         ],
         display_manager: Some("lightdm"),
-        summary: "Distinctive fast compositor-driven desktop shell.",
         approx_mb: 410,
     },
     DesktopEntry {
@@ -284,7 +265,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
         category: DesktopCategory::DesktopEnvironment,
         packages: &["deepin", "deepin-terminal", "lightdm"],
         display_manager: Some("lightdm"),
-        summary: "Polished visual desktop with dock and unified styling.",
         approx_mb: 1650,
     },
     DesktopEntry {
@@ -293,7 +273,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
         category: DesktopCategory::DesktopEnvironment,
         packages: &["ukui", "lightdm", "lightdm-gtk-greeter", "xorg-server"],
         display_manager: Some("lightdm"),
-        summary: "Clean desktop layout geared toward Windows migrants.",
         approx_mb: 1120,
     },
     DesktopEntry {
@@ -311,7 +290,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "ly",
         ],
         display_manager: Some("ly"),
-        summary: "Minimalist manual tiling window manager for X11.",
         approx_mb: 240,
     },
     DesktopEntry {
@@ -329,7 +307,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "ly",
         ],
         display_manager: Some("ly"),
-        summary: "Binary space partitioning tiling WM controlled by scripts.",
         approx_mb: 250,
     },
     DesktopEntry {
@@ -345,7 +322,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "ly",
         ],
         display_manager: Some("ly"),
-        summary: "Extensible Lua-scripted X11 tiling window manager.",
         approx_mb: 260,
     },
     DesktopEntry {
@@ -361,7 +337,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "ly",
         ],
         display_manager: Some("ly"),
-        summary: "Hackable tiling WM written and configured in Python.",
         approx_mb: 290,
     },
     DesktopEntry {
@@ -378,7 +353,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "ly",
         ],
         display_manager: Some("ly"),
-        summary: "Rock-solid minimalist tiling WM written in Haskell.",
         approx_mb: 390,
     },
     DesktopEntry {
@@ -395,7 +369,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "ly",
         ],
         display_manager: Some("ly"),
-        summary: "Manual IPC-controlled tiling window manager for X11.",
         approx_mb: 230,
     },
     DesktopEntry {
@@ -413,7 +386,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "ly",
         ],
         display_manager: Some("ly"),
-        summary: "Timeless minimalist stacking X11 window manager.",
         approx_mb: 250,
     },
     DesktopEntry {
@@ -428,7 +400,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "ly",
         ],
         display_manager: Some("ly"),
-        summary: "Tiny fast stacking WM with built-in tabs and panel.",
         approx_mb: 170,
     },
     DesktopEntry {
@@ -443,7 +414,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "ly",
         ],
         display_manager: Some("ly"),
-        summary: "Extremely frugal classic desktop bar and window manager.",
         approx_mb: 165,
     },
     DesktopEntry {
@@ -458,7 +428,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "ly",
         ],
         display_manager: Some("ly"),
-        summary: "Ultra-compact C window manager with zero overhead.",
         approx_mb: 140,
     },
     DesktopEntry {
@@ -473,7 +442,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "ly",
         ],
         display_manager: Some("ly"),
-        summary: "Virtual window manager built for deep customization.",
         approx_mb: 185,
     },
     DesktopEntry {
@@ -488,7 +456,6 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "ly",
         ],
         display_manager: Some("ly"),
-        summary: "Light tab-capable stacking WM with crisp keyboard rules.",
         approx_mb: 160,
     },
     DesktopEntry {
@@ -503,10 +470,50 @@ pub const DESKTOPS: &[DesktopEntry] = &[
             "ly",
         ],
         display_manager: Some("ly"),
-        summary: "NeXTSTEP-inspired X11 window manager with dock apps.",
         approx_mb: 195,
     },
 ];
+
+pub fn resolve_desktop_selection(ids: &[String]) -> (Vec<&'static str>, Option<&'static str>, Option<&'static str>) {
+    let mut pkgs: Vec<&'static str> = Vec::new();
+    let mut chosen_dm: Option<&'static str> = None;
+    let mut greetd_cmd: Option<&'static str> = None;
+    let dm_priority = ["sddm", "gdm", "cosmic-greeter", "lightdm", "greetd", "ly"];
+    let mut candidate_dms: Vec<&'static str> = Vec::new();
+    for id in ids {
+        let d = find_desktop(id);
+        for &p in d.packages {
+            if !pkgs.contains(&p) {
+                pkgs.push(p);
+            }
+        }
+        if let Some(dm) = d.display_manager {
+            if !candidate_dms.contains(&dm) {
+                candidate_dms.push(dm);
+            }
+        }
+        if greetd_cmd.is_none() {
+            greetd_cmd = match d.id {
+                "hyprland" => Some("Hyprland"),
+                "niri" => Some("niri-session"),
+                "sway" => Some("sway"),
+                "river" => Some("river"),
+                "labwc" => Some("labwc"),
+                "wayfire" => Some("wayfire"),
+                "cage" => Some("cage foot"),
+                "weston" => Some("weston"),
+                _ => None,
+            };
+        }
+    }
+    for dm in dm_priority {
+        if candidate_dms.contains(&dm) {
+            chosen_dm = Some(dm);
+            break;
+        }
+    }
+    (pkgs, chosen_dm, greetd_cmd)
+}
 
 pub fn find_desktop(id: &str) -> &'static DesktopEntry {
     DESKTOPS
