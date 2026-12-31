@@ -1,4 +1,4 @@
-use crate::model::{DesktopCategory, DesktopEntry, GpuChoice, KernelChoice};
+use crate::model::{DesktopCategory, DesktopEntry, GpuChoice, KernelChoice, NetworkStack};
 
 pub const DESKTOPS: &[DesktopEntry] = &[
     DesktopEntry {
@@ -599,7 +599,40 @@ pub fn gpu_packages(choice: GpuChoice, kernel: KernelChoice) -> Vec<&'static str
     pkgs
 }
 
-pub fn base_packages(kernel: KernelChoice, cpu_vendor: &str, enable_snapper: bool, has_gui: bool) -> Vec<&'static str> {
+pub fn gaming_packages(choice: GpuChoice, kernel: KernelChoice) -> Vec<&'static str> {
+    let mut pkgs = vec![
+        "gamemode",
+        "lib32-gamemode",
+        "mangohud",
+        "lib32-mangohud",
+        "lib32-mesa",
+        "lib32-vulkan-icd-loader",
+    ];
+    match choice {
+        GpuChoice::NvidiaOpen | GpuChoice::HybridIntelNvidia | GpuChoice::HybridAmdNvidia => {
+            pkgs.push("lib32-nvidia-utils");
+        }
+        GpuChoice::Amd => {
+            pkgs.push("lib32-vulkan-radeon");
+        }
+        GpuChoice::IntelModern | GpuChoice::IntelLegacy => {
+            pkgs.push("lib32-vulkan-intel");
+        }
+        _ => {}
+    }
+    if kernel == KernelChoice::LinuxCachyos {
+        pkgs.push("scx-scheds");
+    }
+    pkgs
+}
+
+pub fn base_packages(
+    kernel: KernelChoice,
+    cpu_vendor: &str,
+    enable_snapper: bool,
+    has_gui: bool,
+    network: NetworkStack,
+) -> Vec<&'static str> {
     let mut pkgs = vec![
         "base",
         kernel.package(),
@@ -608,7 +641,6 @@ pub fn base_packages(kernel: KernelChoice, cpu_vendor: &str, enable_snapper: boo
         "dosfstools",
         "limine",
         "efibootmgr",
-        "networkmanager",
         "pipewire",
         "pipewire-alsa",
         "pipewire-pulse",
@@ -628,6 +660,10 @@ pub fn base_packages(kernel: KernelChoice, cpu_vendor: &str, enable_snapper: boo
         "curl",
         "git",
     ];
+    match network {
+        NetworkStack::NetworkManager => pkgs.push("networkmanager"),
+        NetworkStack::SystemdNetworkdIwd => pkgs.push("iwd"),
+    }
     if cpu_vendor == "intel" {
         pkgs.push("intel-ucode");
     } else if cpu_vendor == "amd" {

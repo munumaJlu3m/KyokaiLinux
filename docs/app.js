@@ -1,8 +1,8 @@
 const HANDBOOK = {
   en: {
     navLabel: "Contents",
-    pill: "Arch Linux · Btrfs zstd:3 · Limine",
-    lead: "A clean Arch Linux fork built to stay small and uncluttered over years. Plain black-and-white installer, safe Windows dual-boot, automatic updates from GitHub.",
+    pill: "KyokaiLinux 1.0 · Btrfs zstd:3 · Limine",
+    lead: "A clean Arch Linux fork tuned for low RAM, gaming responsiveness, and years of clutter-free operation. Monochrome step-by-step installer, safe Windows dual-boot, and direct GitHub updates.",
     ctaGithub: "GitHub",
     ctaTelegram: "Telegram",
     ctaScreens: "Screenshots",
@@ -13,52 +13,70 @@ const HANDBOOK = {
         id: "overview",
         title: "Overview",
         paragraphs: [
-          "KyokaiLinux is Arch Linux stripped down to sensible defaults. The live ISO stays around 544 MiB with zstd level 22 compression, split network firmware, and no GUI bloat.",
-          "Everything in the OS runs on English (en_US.UTF-8) with wqy-microhei included so desktop terminals render CJK glyphs cleanly. The installer itself supports five languages."
+          "KyokaiLinux is Arch Linux stripped to practical defaults. The live ISO stays around 544 MiB with zstd level 22 SquashFS compression, split network firmware, and no GUI bloat.",
+          "The installed OS uses en_US.UTF-8 with wqy-microhei bundled so desktop terminals render CJK glyphs cleanly. The installer and this handbook support five languages."
         ]
       },
       {
         id: "installer",
         title: "Step-by-step installer",
         bullets: [
-          "One question per screen inside a centered black-and-white dialog.",
-          "Pick one or multiple desktop environments and window managers at the same time (Space toggles, Enter continues).",
-          "Built-in mirror ranker checks Arch mirrors and lets you install from the fastest one.",
-          "Windows NTFS, Recovery, and ESP partitions are detected automatically and left untouched in dual-boot mode.",
-          "Before touching any disk (or launching cfdisk), the partition table is backed up to /tmp/kyokai-rollback/. Cancelling restores it in reverse order."
+          "One question per screen inside a centered black-and-white dialog — no ASCII art or bottom hint clutter.",
+          "Kernels: linux, linux-zen, linux-lts, or linux-cachyos (auto-configures [cachyos], signing key F3B607488DB35A47, and prebuilt linux-cachyos-nvidia-open).",
+          "Multi-select environments: pick one or several of 34 DEs/WMs (Space toggles, Enter continues). Only one display manager is enabled to avoid conflicts.",
+          "Two-step timezone picker: choose continent/region first, then city (or UTC directly).",
+          "Network stack choice: NetworkManager (default) or systemd-networkd + iwd (saves ~35-50 MiB RAM on desktops).",
+          "Optional Gaming preset: enables [multilib] and installs gamemode, mangohud, lib32 Vulkan/GPU libraries, and scx-scheds (on linux-cachyos).",
+          "Download mirrors ranked by real 2 MiB download speed (MB/s), not HEAD ping.",
+          "Safe Windows dual-boot: leaves Windows NTFS, Recovery, and ESP untouched, and restores partition table backups on cancel or error."
         ]
       },
       {
-        id: "updates",
-        title: "Updating without reinstalling",
+        id: "kernels",
+        title: "Kernels & custom gaming build",
+        bullets: [
+          "linux — stock Arch kernel, broadest compatibility, prebuilt nvidia-open.",
+          "linux-zen — desktop latency tuning; uses nvidia-open-dkms on NVIDIA.",
+          "linux-lts — long-term stability branch with nvidia-open-lts.",
+          "linux-cachyos — BORE scheduler, HZ=1000, MGLRU, NTSYNC, BBR, and prebuilt linux-cachyos-nvidia-open.",
+          "Personal gaming recipe: kernel/gaming-10400f/config.fragment + scripts/build-gaming-kernel.sh (and manual GitHub Actions workflow build-gaming-kernel.yml) tuned for desktop i5-10400F, RTX 3050, 16 GB RAM, and wired Ethernet."
+        ]
+      },
+      {
+        id: "optimization",
+        title: "Low RAM, responsiveness & longevity",
+        bullets: [
+          "Btrfs zstd:3 subvolumes (@, @home, @log, @pkg, optional @snapshots) with noatime,space_cache=v2,discard=async and 1-2 Snapper entries in monochrome Limine.",
+          "Memory & anti-freeze: zram swap (zstd, capped at 8 GiB), bounded /tmp tmpfs (1-4 GiB based on RAM), coredumpd disabled (Storage=none), earlyoom (protects compositors/games, softly prefers runaway browsers), irqbalance, ananicy-cpp, systemd-oomd.",
+          "Kernel & network sysctl: dirty_bytes=256M, dirty_background_bytes=64M, min_free_kbytes=64M, compaction_proactiveness=0, split_lock_mitigate=0, TCP BBR + fq, tcp_fastopen=3, inotify 524288.",
+          "I/O & desktop hygiene: udev scheduler rules (none for NVMe, mq-deadline for SSD, bfq for HDD), GNOME/KDE file indexers (tracker/localsearch/baloo) disabled by default, DefaultTimeoutStopSec=15s.",
+          "Automatic upkeep: journald 128M cap, /var/tmp 7d tmpfiles cleanup, /boot free-space pre-transaction pacman hook (AbortOnFail < 60 MiB), paccache -rk2 hook, weekly thumbnail/cache cleanup, monthly fstrim, scrub, and filtered balance."
+        ]
+      },
+      {
+        id: "commands",
+        title: "Commands & updates without reinstalling",
         paragraphs: [
-          "You do not need a new ISO to update KyokaiLinux tools or configs. Run kyokai-update to pull the latest scripts, hooks, timers, fastfetch setup, and kyokai-ctl straight from GitHub.",
-          "There is also a pacman repository definition (repo/PKGBUILD -> kyokai-core) that builds automatically in GitHub Actions."
+          "Run sudo kyokai-update to pull fresh scripts, hooks, sysctl, udev rules, timers, and fastfetch configs straight from GitHub — no VPS required."
         ],
         commands: [
-          ["kyokai-update", "Update kyokai-ctl and custom configs from GitHub"],
-          ["kyokai-ctl status", "Check Btrfs flags, zram, timers, and daemons"],
-          ["kyokai-ctl clean", "Prune pacman cache, logs, and check orphans"],
-          ["kyokai-ctl rank-mirrors", "Pick top 5 fastest Arch mirrors"],
-          ["kyokai-ctl limine-sync", "Rebuild /boot/limine.conf with 1-2 snapshots"],
+          ["sudo kyokai-update", "Sync custom configs, hooks, rules, and timers from GitHub"],
+          ["kyokai-ctl status", "Btrfs flags, /boot free space, zram, orphans, .pacnew, failed units"],
+          ["sudo kyokai-ctl clean", "Prune pacman cache, logs, and stale >30d thumbnails"],
+          ["sudo kyokai-ctl clean --deep", "Also drop dev caches, keep 1 pkg version, remove orphans"],
+          ["kyokai-ctl export [file]", "Save explicit native package list (pacman -Qqen)"],
+          ["sudo kyokai-ctl restore <file>", "Reinstall packages from an exported list"],
+          ["sudo kyokai-ctl rank-mirrors", "Pick top 5 mirrors by real download speed"],
+          ["sudo kyokai-ctl limine-sync", "Rebuild /boot/limine.conf with 1-2 snapshots"],
+          ["sudo kyokai-ctl repo-enable", "Enable [kyokai] repo once Pages DB is published"],
           ["kyokai-ctl welcome", "Show community links again"]
-        ]
-      },
-      {
-        id: "btrfs",
-        title: "Btrfs zstd:3 & stability",
-        bullets: [
-          "Subvolumes: @, @home, @log, @pkg, and optional @snapshots with noatime,compress=zstd:3,space_cache=v2,discard=async.",
-          "Memory & responsiveness: zram swap (zstd, capped at 8 GiB), earlyoom, irqbalance, ananicy-cpp, and systemd-oomd fallback.",
-          "Automatic upkeep: journald capped at 128M, paccache -rk2 hook, weekly cleanup, monthly fstrim, scrub, and filtered balance, DefaultTimeoutStopSec=15s.",
-          "Snapshots in Limine: up to 2 newest Snapper snapshots appear automatically in the monochrome Limine boot menu."
         ]
       },
       {
         id: "community",
         title: "Community",
         links: [
-          ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "Source code, issues, and CI builds"],
+          ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "Source code, releases, and CI builds"],
           ["Telegram", "https://t.me/kyokailinux", "t.me/kyokailinux"],
           ["Screenshots", "https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md", "QEMU BIOS, UEFI, and installer captures"],
           ["Discord", "https://github.com/munumaJlu3m/KyokaiLinux#community", "Invite link coming soon"]
@@ -68,8 +86,8 @@ const HANDBOOK = {
   },
   ru: {
     navLabel: "Содержание",
-    pill: "Arch Linux · Btrfs zstd:3 · Limine",
-    lead: "Минималистичный форк Arch Linux, который не засоряется годами. Простой чёрно-белый установщик, безопасный дуалбут с Windows и обновления прямо с GitHub.",
+    pill: "KyokaiLinux 1.0 · Btrfs zstd:3 · Limine",
+    lead: "Минималистичный форк Arch Linux под малый расход RAM, плавные игры и долгие годы работы без засорения. Пошаговый чёрно-белый установщик, безопасный дуалбут с Windows и обновления прямо с GitHub.",
     ctaGithub: "GitHub",
     ctaTelegram: "Telegram",
     ctaScreens: "Скриншоты",
@@ -80,52 +98,70 @@ const HANDBOOK = {
         id: "overview",
         title: "О системе",
         paragraphs: [
-          "KyokaiLinux — это чистый Arch Linux с готовыми базовыми настройками. Live-ISO весит около 544 МБ благодаря сжатию zstd -22, раздельным Wi-Fi/Ethernet прошивкам и удалению лишних локалей и доков.",
-          "Сама система работает на английском (en_US.UTF-8), но шрифт wqy-microhei встроен сразу, чтобы на десктопе не было квадратиков. Установщик переведён на 5 языков."
+          "KyokaiLinux — это чистый Arch Linux с продуманными дефолтами. Live-ISO весит около 544 МБ благодаря SquashFS zstd -22, раздельным Wi-Fi/Ethernet прошивкам и удалению лишних локалей и доков.",
+          "Система работает на en_US.UTF-8 со встроенным wqy-microhei (на десктопе нет квадратиков), а установщик и этот хендбук переведены на 5 языков."
         ]
       },
       {
         id: "installer",
         title: "Пошаговый установщик",
         bullets: [
-          "Один вопрос на экран, строго по центру в чёрно-белом стиле, без лишних артов и подсказок.",
-          "Можно выбрать сразу несколько окружений и WM (Пробел отмечает, Enter идёт дальше).",
-          "Встроенный подбор зеркал сам ищет самые быстрые зеркала Arch и даёт выбрать лучшее.",
-          "Windows NTFS, Recovery и ESP находятся автоматически и не трогаются при установке в свободное место.",
-          "Перед изменением диска или запуском cfdisk делается бэкап таблицы разделов в /tmp/kyokai-rollback/. При отмене всё откатывается обратно."
+          "Один вопрос на экран по центру в строгом чёрно-белом стиле, без артов и лишних подсказок снизу.",
+          "Ядра: linux, linux-zen, linux-lts или linux-cachyos (сам подключает [cachyos], ключ F3B607488DB35A47 и готовый linux-cachyos-nvidia-open).",
+          "Выбор нескольких окружений и WM сразу из 34 вариантов (Пробел отмечает, Enter идёт дальше). Включается только один display manager.",
+          "Часовой пояс в 2 шага: сначала континент/регион, затем город (либо сразу UTC).",
+          "Выбор сети: NetworkManager (по умолчанию) или systemd-networkd + iwd (экономит ~35-50 МБ RAM на десктопе).",
+          "Игровой пресет: включает [multilib] и ставит gamemode, mangohud, lib32-библиотеки Vulkan/GPU и scx-scheds (на linux-cachyos).",
+          "Зеркала проверяются по реальной скорости скачивания фрагмента 2 МБ (MB/s), а не по пингу.",
+          "Безопасный дуалбут с Windows: разделы Windows NTFS, Recovery и ESP не трогаются, при отмене или ошибке таблица откатывается."
         ]
       },
       {
-        id: "updates",
-        title: "Обновление без переустановки",
+        id: "kernels",
+        title: "Ядра и личная сборка под игры",
+        bullets: [
+          "linux — стандартное ядро Arch, максимальная совместимость, готовый nvidia-open.",
+          "linux-zen — десктопный тюнинг отзывчивости; для NVIDIA использует nvidia-open-dkms.",
+          "linux-lts — долгоживущая стабильная ветка с nvidia-open-lts.",
+          "linux-cachyos — планировщик BORE, HZ=1000, MGLRU, NTSYNC, BBR и готовый linux-cachyos-nvidia-open.",
+          "Конфиг под i5-10400F + RTX 3050 + 16 GB RAM + Ethernet: kernel/gaming-10400f/config.fragment, scripts/build-gaming-kernel.sh и ручной workflow build-gaming-kernel.yml в GitHub Actions."
+        ]
+      },
+      {
+        id: "optimization",
+        title: "Мало RAM, плавность и чистота годами",
+        bullets: [
+          "Btrfs zstd:3 (@, @home, @log, @pkg, опционально @snapshots) с noatime,space_cache=v2,discard=async и 1-2 снэпшотами в чёрно-белом Limine.",
+          "Память и анти-фриз: zram (zstd, до 8 ГБ), ограниченный /tmp (1-4 ГБ от RAM), отключённый coredumpd, earlyoom (берегёт игры и WM, мягко завершает прожорливые вкладки), irqbalance, ananicy-cpp, systemd-oomd.",
+          "Sysctl: dirty_bytes=256M, dirty_background_bytes=64M, min_free_kbytes=64M, compaction_proactiveness=0, split_lock_mitigate=0, TCP BBR + fq, tcp_fastopen=3, inotify 524288.",
+          "Диск и десктоп: udev-планировщики (none для NVMe, mq-deadline для SSD, bfq для HDD), отключённые индексаторы tracker/localsearch/baloo, DefaultTimeoutStopSec=15s.",
+          "Автоуборка: journald 128M, очистка /var/tmp старше 7 дней, проверка свободного места /boot до обновления ядра (< 60 МБ блокирует апдейт), paccache -rk2, еженедельная чистка кэша и миниатюр, ежемесячные fstrim, scrub и balance."
+        ]
+      },
+      {
+        id: "commands",
+        title: "Команды и обновления без переустановки",
         paragraphs: [
-          "Переустанавливать ISO ради новых скриптов и настроек не нужно. Команда kyokai-update подтягивает свежие версии kyokai-ctl, конфигов, хуков и таймеров прямо с GitHub (VPS не требуется).",
-          "Также есть сборка собственного pacman-пакета kyokai-core через GitHub Actions."
+          "Команда sudo kyokai-update подтягивает свежие скрипты, хуки, sysctl, udev-правила, таймеры и fastfetch прямо с GitHub (VPS не нужен)."
         ],
         commands: [
-          ["kyokai-update", "Обновить kyokai-ctl и кастомные конфиги с GitHub"],
-          ["kyokai-ctl status", "Проверить Btrfs, zram, таймеры и службы"],
-          ["kyokai-ctl clean", "Почистить кэш pacman, логи и проверить сирот"],
-          ["kyokai-ctl rank-mirrors", "Выбрать топ-5 самых быстрых зеркал Arch"],
-          ["kyokai-ctl limine-sync", "Пересобрать /boot/limine.conf + 1-2 снэпшота"],
+          ["sudo kyokai-update", "Обновить конфиги, хуки, правила и таймеры с GitHub"],
+          ["kyokai-ctl status", "Btrfs, место в /boot, zram, сироты, .pacnew, сбои служб"],
+          ["sudo kyokai-ctl clean", "Почистить кэш pacman, логи и старые миниатюры (>30 дн.)"],
+          ["sudo kyokai-ctl clean --deep", "Также удалить dev-кэши, сирот и оставить 1 версию пакетов"],
+          ["kyokai-ctl export [файл]", "Сохранить список установленных пакетов"],
+          ["sudo kyokai-ctl restore <файл>", "Вернуть пакеты из сохранённого списка"],
+          ["sudo kyokai-ctl rank-mirrors", "Выбрать топ-5 зеркал по реальной скорости"],
+          ["sudo kyokai-ctl limine-sync", "Пересобрать /boot/limine.conf + 1-2 снэпшота"],
+          ["sudo kyokai-ctl repo-enable", "Подключить [kyokai], когда база появится на Pages"],
           ["kyokai-ctl welcome", "Показать ссылки и приветствие заново"]
-        ]
-      },
-      {
-        id: "btrfs",
-        title: "Btrfs zstd:3 и плавная работа",
-        bullets: [
-          "Сабвольюмы: @, @home, @log, @pkg и опционально @snapshots с noatime,compress=zstd:3,space_cache=v2,discard=async.",
-          "Анти-фриз: zram (zstd, до 8 ГБ), earlyoom, irqbalance, ananicy-cpp и systemd-oomd.",
-          "Чистота: лимит journald 128M, хук paccache -rk2, еженедельная чистка, ежемесячные fstrim, scrub и balance, DefaultTimeoutStopSec=15s.",
-          "Откат в Limine: последние 1-2 снэпшота Snapper сами добавляются в чёрно-белое меню загрузчика."
         ]
       },
       {
         id: "community",
         title: "Сообщество",
         links: [
-          ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "Исходники, issues и сборки CI"],
+          ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "Исходники, релизы и CI"],
           ["Telegram", "https://t.me/kyokailinux", "t.me/kyokailinux"],
           ["Скриншоты", "https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md", "Снимки из QEMU"],
           ["Discord", "https://github.com/munumaJlu3m/KyokaiLinux#community", "Ссылка скоро появится"]
@@ -135,8 +171,8 @@ const HANDBOOK = {
   },
   ja: {
     navLabel: "目次",
-    pill: "Arch Linux · Btrfs zstd:3 · Limine",
-    lead: "長く使っても散らからない軽量 Arch Linux フォーク。モノクロのシンプルなインストーラー、安全な Windows デュアルブート、GitHub 経由の更新機能を備えています。",
+    pill: "KyokaiLinux 1.0 · Btrfs zstd:3 · Limine",
+    lead: "省メモリ・ゲーム応答性・長期運用を重視した軽量 Arch Linux フォーク。モノクロのステップ式インストーラー、安全なデュアルブート、GitHub 経由の更新機能。",
     ctaGithub: "GitHub",
     ctaTelegram: "Telegram",
     ctaScreens: "スクリーンショット",
@@ -147,50 +183,52 @@ const HANDBOOK = {
         id: "overview",
         title: "概要",
         paragraphs: [
-          "KyokaiLinux は不要な要素を削ぎ落とした Arch Linux です。zstd レベル 22 で圧縮し、ライブ ISO を約 544 MiB に抑えています。",
-          "OS 自体は en_US.UTF-8 ですが wqy-microhei を同梱しているため、デスクトップ環境では日本語・中国語文字も崩れず表示できます。"
+          "zstd レベル 22 圧縮で約 544 MiB のライブ ISO。OS は en_US.UTF-8 ですが wqy-microhei を標準搭載し、デスクトップ端末で日本語・中国語を崩れず表示できます。"
         ]
       },
       {
         id: "installer",
-        title: "ステップ式インストーラー",
+        title: "インストーラー機能",
         bullets: [
-          "中央のモノクロウィンドウで 1 画面 1 質問ずつ進みます。",
-          "複数のデスクトップ環境や WM を同時に選択可能 (Space で選択、Enter で次へ)。",
-          "内蔵ミラー計測機能で最速の Arch ミラーを自動で並べ替えます。",
-          "Windows の領域を自動検出し、空き領域モードでは Windows を一切変更しません。",
-          "変更前や cfdisk 起動前にパーティション表を /tmp/kyokai-rollback/ に保存し、中断時は元に戻します。"
+          "1 画面 1 質問、中央配置のモノクロ UI。",
+          "カーネル選択: linux / linux-zen / linux-lts / linux-cachyos (linux-cachyos-nvidia-open 対応)。",
+          "34 種類の DE/WM から複数同時選択可能。",
+          "地域 → 都市の 2 ステップタイムゾーン選択。",
+          "ネットワーク選択: NetworkManager または省メモリな systemd-networkd + iwd。",
+          "ゲームプリセット: [multilib]、gamemode、mangohud、lib32、scx-scheds。",
+          "実測 2 MiB ダウンロード速度 (MB/s) でミラーを自動選別。",
+          "Windows の領域を保護し、中断時はパーティション表を復元。"
         ]
       },
       {
-        id: "updates",
-        title: "再インストール不要の更新",
-        paragraphs: [
-          "VPS は不要です。kyokai-update で最新のスクリプトや設定、kyokai-ctl を GitHub から直接取得して更新できます。"
-        ],
+        id: "optimization",
+        title: "省メモリ・最適化・長期保守",
+        bullets: [
+          "Btrfs zstd:3 + モノクロ Limine に最新 1-2 スナップショット。",
+          "zram (最大 8 GiB)、RAM 連動 /tmp 上限、coredumpd 無効化、earlyoom、irqbalance、ananicy-cpp、systemd-oomd。",
+          "sysctl: dirty_bytes=256M、compaction_proactiveness=0、split_lock_mitigate=0、TCP BBR + fq。",
+          "udev I/O スケジューラ (NVMe=none / SSD=mq-deadline / HDD=bfq)、tracker/baloo 無効化。",
+          "/boot 空き容量事前チェックフック、journald 128M、/var/tmp 7 日自動削除、週次・月次保守。"
+        ]
+      },
+      {
+        id: "commands",
+        title: "主要コマンド",
         commands: [
-          ["kyokai-update", "GitHub からツールと設定を更新"],
-          ["kyokai-ctl status", "Btrfs・zram・タイマー・サービス確認"],
-          ["kyokai-ctl clean", "キャッシュとログを整理"],
-          ["kyokai-ctl rank-mirrors", "最速 5 ミラーを選択"],
-          ["kyokai-ctl limine-sync", "Limine と最新 1-2 スナップショットを再生成"]
-        ]
-      },
-      {
-        id: "btrfs",
-        title: "Btrfs zstd:3 と最適化",
-        bullets: [
-          "サブボリューム: @、@home、@log、@pkg、任意の @snapshots。",
-          "フリーズ対策: zram (zstd、最大 8 GiB)、earlyoom、irqbalance、ananicy-cpp、systemd-oomd。",
-          "自動整理: journald 128M 上限、paccache -rk2 フック、週次・月次メンテナンス。",
-          "Limine 起動メニューに最新 1-2 件の Snapper スナップショットを自動追加。"
+          ["sudo kyokai-update", "GitHub から設定・フック・タイマーを更新"],
+          ["kyokai-ctl status", "Btrfs・/boot・zram・孤立パッケージ・.pacnew 確認"],
+          ["sudo kyokai-ctl clean --deep", "キャッシュ・サムネイル・孤立パッケージ整理"],
+          ["kyokai-ctl export [file]", "パッケージ一覧を保存"],
+          ["sudo kyokai-ctl restore <file>", "保存した一覧から復元"],
+          ["sudo kyokai-ctl rank-mirrors", "実測速度で最速 5 ミラーを選択"],
+          ["sudo kyokai-ctl limine-sync", "Limine と最新 1-2 スナップショットを再生成"]
         ]
       },
       {
         id: "community",
         title: "リンク",
         links: [
-          ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "ソースと CI"],
+          ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "ソース・リリース"],
           ["Telegram", "https://t.me/kyokailinux", "t.me/kyokailinux"],
           ["スクリーンショット", "https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md", "QEMU 画像"],
           ["Discord", "https://github.com/munumaJlu3m/KyokaiLinux#community", "準備中"]
@@ -200,8 +238,8 @@ const HANDBOOK = {
   },
   es: {
     navLabel: "Contenido",
-    pill: "Arch Linux · Btrfs zstd:3 · Limine",
-    lead: "Un fork minimalista de Arch Linux pensado para seguir limpio durante años. Instalador en blanco y negro paso a paso, dual-boot seguro y actualizaciones desde GitHub.",
+    pill: "KyokaiLinux 1.0 · Btrfs zstd:3 · Limine",
+    lead: "Fork minimalista de Arch Linux enfocado en poca RAM, juegos fluidos y limpieza durante años. Instalador paso a paso en blanco y negro y actualizaciones desde GitHub.",
     ctaGithub: "GitHub",
     ctaTelegram: "Telegram",
     ctaScreens: "Capturas",
@@ -212,50 +250,52 @@ const HANDBOOK = {
         id: "overview",
         title: "Resumen",
         paragraphs: [
-          "KyokaiLinux es Arch Linux con valores por defecto sensatos. La ISO ronda los 544 MiB gracias a zstd nivel 22 y limpieza de locales y docs innecesarios.",
-          "El sistema usa en_US.UTF-8 e incluye wqy-microhei para mostrar caracteres CJK sin cuadros en el escritorio. El instalador está disponible en 5 idiomas."
+          "ISO de ~544 MiB con zstd nivel 22. Incluye wqy-microhei para mostrar caracteres CJK correctamente en el escritorio e instalador en 5 idiomas."
         ]
       },
       {
         id: "installer",
-        title: "Instalador paso a paso",
+        title: "Instalador",
         bullets: [
-          "Una pregunta por pantalla en un cuadro centrado blanco y negro.",
-          "Puedes marcar varios entornos de escritorio o WM a la vez (Espacio marca, Enter avanza).",
-          "Ranking automático de espejos Arch antes de instalar.",
-          "Detecta Windows y deja su partición ESP intacta.",
-          "Guarda copia de la tabla de particiones en /tmp/kyokai-rollback/ antes de escribir o abrir cfdisk."
+          "Una pregunta por pantalla, estilo minimalista blanco y negro.",
+          "Kernels: linux, linux-zen, linux-lts y linux-cachyos (con linux-cachyos-nvidia-open).",
+          "Selección múltiple de 34 entornos DE/WM.",
+          "Zona horaria en 2 pasos: región y ciudad.",
+          "Red: NetworkManager o systemd-networkd + iwd (menos RAM).",
+          "Preset Gaming opcional: [multilib], gamemode, mangohud, lib32 y scx-scheds.",
+          "Ranking de espejos por velocidad real de descarga (MB/s).",
+          "Dual-boot seguro con Windows y reversión de particiones al cancelar."
         ]
       },
       {
-        id: "updates",
-        title: "Actualizar sin reinstalar",
-        paragraphs: [
-          "Sin VPS: kyokai-update descarga scripts, configuraciones y kyokai-ctl actualizados directamente desde GitHub."
-        ],
+        id: "optimization",
+        title: "Optimización y durabilidad",
+        bullets: [
+          "Btrfs zstd:3 y Limine monocromo con 1-2 snapshots recientes.",
+          "zram (8 GiB máx.), límite /tmp dinámico (1-4 GiB), coredumpd desactivado, earlyoom, irqbalance, ananicy-cpp y systemd-oomd.",
+          "sysctl: dirty_bytes=256M, compaction_proactiveness=0, split_lock_mitigate=0, TCP BBR + fq.",
+          "Reglas udev de I/O (NVMe none, SSD mq-deadline, HDD bfq) e indexadores tracker/baloo desactivados.",
+          "Hook de espacio libre en /boot (< 60 MiB), journald 128M, /var/tmp 7 días y mantenimiento automático."
+        ]
+      },
+      {
+        id: "commands",
+        title: "Comandos",
         commands: [
-          ["kyokai-update", "Actualizar kyokai-ctl y configs desde GitHub"],
-          ["kyokai-ctl status", "Ver Btrfs, zram, timers y servicios"],
-          ["kyokai-ctl clean", "Limpiar caché y logs"],
-          ["kyokai-ctl rank-mirrors", "Elegir los 5 espejos más rápidos"],
-          ["kyokai-ctl limine-sync", "Reconstruir Limine con 1-2 snapshots"]
-        ]
-      },
-      {
-        id: "btrfs",
-        title: "Btrfs zstd:3 y rendimiento",
-        bullets: [
-          "Subvolúmenes @, @home, @log, @pkg y @snapshots opcional.",
-          "Protección contra congelaciones: zram (zstd, 8 GiB), earlyoom, irqbalance, ananicy-cpp y systemd-oomd.",
-          "Mantenimiento: journald 128M, paccache -rk2, limpieza semanal y fstrim/scrub/balance mensual.",
-          "Hasta 2 snapshots recientes de Snapper aparecen en el menú monocromo de Limine."
+          ["sudo kyokai-update", "Actualizar scripts, hooks y reglas desde GitHub"],
+          ["kyokai-ctl status", "Estado de Btrfs, /boot, zram, huérfanos y .pacnew"],
+          ["sudo kyokai-ctl clean --deep", "Limpieza profunda de caché y huérfanos"],
+          ["kyokai-ctl export [archivo]", "Guardar lista de paquetes"],
+          ["sudo kyokai-ctl restore <archivo>", "Restaurar paquetes"],
+          ["sudo kyokai-ctl rank-mirrors", "Elegir 5 espejos más rápidos"],
+          ["sudo kyokai-ctl limine-sync", "Reconstruir Limine con 1-2 snapshots"]
         ]
       },
       {
         id: "community",
         title: "Comunidad",
         links: [
-          ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "Código y CI"],
+          ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "Código y releases"],
           ["Telegram", "https://t.me/kyokailinux", "t.me/kyokailinux"],
           ["Capturas", "https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md", "QEMU"],
           ["Discord", "https://github.com/munumaJlu3m/KyokaiLinux#community", "Próximamente"]
@@ -265,8 +305,8 @@ const HANDBOOK = {
   },
   zh: {
     navLabel: "目录",
-    pill: "Arch Linux · Btrfs zstd:3 · Limine",
-    lead: "长期保持干净的极简 Arch Linux 分支。黑白极简分步安装器、安全的 Windows 双系统以及直接来自 GitHub 的更新工具。",
+    pill: "KyokaiLinux 1.0 · Btrfs zstd:3 · Limine",
+    lead: "面向低内存占用、游戏响应与长期整洁的极简 Arch Linux 分支。黑白分步安装器、安全的 Windows 双系统以及来自 GitHub 的直接更新。",
     ctaGithub: "GitHub",
     ctaTelegram: "Telegram",
     ctaScreens: "截图",
@@ -277,50 +317,52 @@ const HANDBOOK = {
         id: "overview",
         title: "简介",
         paragraphs: [
-          "KyokaiLinux 是去掉冗余的 Arch Linux。使用 zstd 22 级压缩并精简无用文档与语言包后，ISO 体积约 544 MiB。",
-          "系统本身为 en_US.UTF-8，并内置 wqy-microhei 以确保桌面终端正常显示中日韩字符。安装器支持 5 种语言。"
+          "采用 zstd 22 级压缩，ISO 约 544 MiB。内置 wqy-microhei 确保桌面终端正常显示中日韩字符，安装器与手册均支持 5 种语言。"
         ]
       },
       {
         id: "installer",
-        title: "分步安装器",
+        title: "安装器功能",
         bullets: [
-          "居中黑白对话框，每屏只问一个问题。",
-          "支持同时勾选多个桌面环境或窗口管理器（空格勾选，回车继续）。",
-          "内置 Arch 镜像测速并自动挑选最快镜像。",
-          "自动识别 Windows 并保持 Windows ESP 不被改动。",
-          "写入或运行 cfdisk 前自动备份分区表至 /tmp/kyokai-rollback/，取消时完整回滚。"
+          "居中黑白界面，每屏一个问题。",
+          "内核可选：linux、linux-zen、linux-lts、linux-cachyos（自动配置 [cachyos] 与 linux-cachyos-nvidia-open）。",
+          "支持多选 34 种桌面环境或窗口管理器。",
+          "两步时区选择：先选地区/大洲，再选城市。",
+          "网络栈可选：NetworkManager 或低内存 systemd-networkd + iwd。",
+          "可选游戏预设：启用 [multilib]，安装 gamemode、mangohud、lib32 与 scx-scheds。",
+          "按 2 MiB 实测下载速度 (MB/s) 对 Arch 镜像排序。",
+          "安全 Windows 双系统，取消或出错时自动回滚分区表。"
         ]
       },
       {
-        id: "updates",
-        title: "无需重装即可更新",
-        paragraphs: [
-          "无需自建 VPS：运行 kyokai-update 即可直接从 GitHub 拉取最新的 kyokai-ctl、配置和脚本。"
-        ],
+        id: "optimization",
+        title: "低内存与长期维护",
+        bullets: [
+          "Btrfs zstd:3 + 黑白 Limine 自动保留最新 1-2 个快照。",
+          "zram (最高 8 GiB)、按内存限制 /tmp (1-4 GiB)、禁用 coredumpd、earlyoom、irqbalance、ananicy-cpp、systemd-oomd。",
+          "sysctl：dirty_bytes=256M、compaction_proactiveness=0、split_lock_mitigate=0、TCP BBR + fq。",
+          "udev I/O 调度（NVMe none / SSD mq-deadline / HDD bfq）并默认禁用 tracker/baloo 索引器。",
+          "/boot 剩余空间预检查钩子（< 60 MiB 中止）、journald 128M、/var/tmp 7 天清理与定期维护。"
+        ]
+      },
+      {
+        id: "commands",
+        title: "常用命令",
         commands: [
-          ["kyokai-update", "从 GitHub 更新脚本与配置"],
-          ["kyokai-ctl status", "查看 Btrfs、zram 与守护进程"],
-          ["kyokai-ctl clean", "清理缓存和日志"],
-          ["kyokai-ctl rank-mirrors", "测速并选择前 5 个最快镜像"],
-          ["kyokai-ctl limine-sync", "重建 Limine 并加入 1-2 个快照"]
-        ]
-      },
-      {
-        id: "btrfs",
-        title: "Btrfs zstd:3 与防卡死",
-        bullets: [
-          "子卷：@、@home、@log、@pkg 及可选 @snapshots。",
-          "防卡死组件：zram (zstd, 8 GiB)、earlyoom、irqbalance、ananicy-cpp 与 systemd-oomd。",
-          "自动维护：journald 128M、paccache -rk2 钩子、每周清理与每月 fstrim/scrub/balance。",
-          "Limine 黑白启动菜单自动包含最新 1-2 个 Snapper 快照。"
+          ["sudo kyokai-update", "从 GitHub 同步配置、钩子与定时器"],
+          ["kyokai-ctl status", "查看 Btrfs、/boot、zram、孤立包与 .pacnew"],
+          ["sudo kyokai-ctl clean --deep", "深度清理缓存、缩略图与孤立包"],
+          ["kyokai-ctl export [文件]", "导出已安装包列表"],
+          ["sudo kyokai-ctl restore <文件>", "从列表恢复软件包"],
+          ["sudo kyokai-ctl rank-mirrors", "按实测速度选出前 5 个镜像"],
+          ["sudo kyokai-ctl limine-sync", "重建 Limine 并保留 1-2 个快照"]
         ]
       },
       {
         id: "community",
         title: "社区",
         links: [
-          ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "源码与 CI"],
+          ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "源码与发行版"],
           ["Telegram", "https://t.me/kyokailinux", "t.me/kyokailinux"],
           ["截图", "https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md", "QEMU 截图"],
           ["Discord", "https://github.com/munumaJlu3m/KyokaiLinux#community", "即将上线"]

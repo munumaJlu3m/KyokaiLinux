@@ -251,7 +251,7 @@ fn run_recover_cli() -> io::Result<()> {
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version" || a == "-V") {
-        println!("{} installer 0.3.0", OS_NAME);
+        println!("{} installer 1.0.0", OS_NAME);
         return Ok(());
     }
     if args.iter().any(|a| a == "--plan") {

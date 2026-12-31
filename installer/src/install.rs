@@ -1,7 +1,8 @@
-use crate::catalog::{base_packages, gpu_packages, resolve_desktop_selection};
+use crate::catalog::{base_packages, gaming_packages, gpu_packages, resolve_desktop_selection};
 use crate::disk::{BTRFS_OPTS, MOUNT_ROOT, PreparedStorage, RollbackStack, prepare_storage};
 use crate::model::{
-    FirmwareMode, GpuChoice, InstallConfig, KernelChoice, OS_ID, OS_NAME, SystemProbe,
+    FirmwareMode, GpuChoice, InstallConfig, KernelChoice, NetworkStack, OS_ID, OS_NAME,
+    SystemProbe,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -22,7 +23,8 @@ pub struct BootMeta {
     pub enable_snapper: bool,
 }
 
-pub fn generate_fstab(storage: &PreparedStorage, enable_snapper: bool) -> String {
+pub fn generate_fstab(storage: &PreparedStorage, enable_snapper: bool, total_ram_mib: u64) -> String {
+    let tmp_mib = (total_ram_mib / 4).clamp(1024, 4096);
     let mut out = String::new();
     out.push_str(&format!(
         "UUID={} / btrfs rw,subvol=@,{} 0 0\n",
@@ -50,7 +52,10 @@ pub fn generate_fstab(storage: &PreparedStorage, enable_snapper: bool) -> String
         "UUID={} /boot vfat rw,relatime,fmask=0077,dmask=0077,codepage=437,iocharset=ascii,shortname=mixed,utf8,errors=remount-ro 0 2\n",
         storage.boot_uuid
     ));
-    out.push_str("tmpfs /tmp tmpfs defaults,nosuid,nodev,size=50% 0 0\n");
+    out.push_str(&format!(
+        "tmpfs /tmp tmpfs defaults,nosuid,nodev,size={}M 0 0\n",
+        tmp_mib
+    ));
     out
 }
 
@@ -236,23 +241,44 @@ pub fn generate_journald_config() -> &'static str {
 }
 
 pub fn generate_sysctl_config() -> &'static str {
-    "vm.swappiness = 180\nvm.watermark_boost_factor = 0\nvm.watermark_scale_factor = 125\nvm.page-cluster = 0\nvm.vfs_cache_pressure = 75\nkernel.nmi_watchdog = 0\n"
+    "vm.swappiness = 180\nvm.watermark_boost_factor = 0\nvm.watermark_scale_factor = 125\nvm.page-cluster = 0\nvm.vfs_cache_pressure = 75\nvm.dirty_bytes = 268435456\nvm.dirty_background_bytes = 67108864\nvm.min_free_kbytes = 65536\nvm.compaction_proactiveness = 0\nkernel.nmi_watchdog = 0\nkernel.split_lock_mitigate = 0\nkernel.printk = 3 3 3 3\nfs.inotify.max_user_watches = 524288\nnet.core.default_qdisc = fq\nnet.ipv4.tcp_congestion_control = bbr\nnet.ipv4.tcp_fastopen = 3\n"
 }
 
 pub fn generate_cachyos_mirrorlist() -> &'static str {
     "Server = https://mirror.cachyos.org/repo/$arch/$repo\nServer = https://cdn77.cachyos.org/repo/$arch/$repo\n"
 }
 
-pub fn generate_pacman_conf(with_cachyos: bool) -> String {
+pub fn generate_pacman_conf(with_cachyos: bool, with_multilib: bool) -> String {
     let cachyos = if with_cachyos {
         "[cachyos]\nInclude = /etc/pacman.d/cachyos-mirrorlist\n\n"
     } else {
         ""
     };
+    let multilib = if with_multilib {
+        "\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n"
+    } else {
+        ""
+    };
     format!(
-        "[options]\nHoldPkg = pacman glibc\nArchitecture = auto\nColor\nParallelDownloads = 8\nCheckSpace\nILoveCandy\nSigLevel = Required DatabaseOptional\nLocalFileSigLevel = Optional\n\n{}[core]\nInclude = /etc/pacman.d/mirrorlist\n\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n",
-        cachyos
+        "[options]\nHoldPkg = pacman glibc\nArchitecture = auto\nColor\nParallelDownloads = 8\nCheckSpace\nILoveCandy\nSigLevel = Required DatabaseOptional\nLocalFileSigLevel = Optional\n\n{}[core]\nInclude = /etc/pacman.d/mirrorlist\n\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n{}",
+        cachyos, multilib
     )
+}
+
+pub fn generate_bootspace_hook() -> &'static str {
+    "[Trigger]\nOperation = Install\nOperation = Upgrade\nType = Package\nTarget = linux\nTarget = linux-zen\nTarget = linux-lts\nTarget = linux-cachyos\nTarget = linux-kyokai-gaming\n\n[Action]\nDescription = Checking free space on /boot before kernel transaction...\nWhen = PreTransaction\nExec = /usr/local/bin/kyokai-ctl check-boot\nAbortOnFail\n"
+}
+
+pub fn generate_io_udev_rules() -> &'static str {
+    "ACTION==\"add|change\", KERNEL==\"nvme[0-9]*n[0-9]*\", ATTR{queue/scheduler}=\"none\"\nACTION==\"add|change\", KERNEL==\"sd[a-z]*|vd[a-z]*\", ATTR{queue/rotational}==\"0\", ATTR{queue/scheduler}=\"mq-deadline\"\nACTION==\"add|change\", KERNEL==\"sd[a-z]*\", ATTR{queue/rotational}==\"1\", ATTR{queue/scheduler}=\"bfq\"\n"
+}
+
+pub fn generate_coredump_config() -> &'static str {
+    "[Coredump]\nStorage=none\nProcessSizeMax=0\n"
+}
+
+pub fn generate_tmpfiles_config() -> &'static str {
+    "d /var/tmp 1777 root root 7d\n"
 }
 
 pub fn generate_snapper_config() -> &'static str {
@@ -268,7 +294,7 @@ pub fn generate_paccache_hook() -> &'static str {
 }
 
 pub fn generate_earlyoom_config() -> &'static str {
-    "EARLYOOM_ARGS=\"-m 5 -s 10 -r 60 --avoid '(^|/)(init|systemd|Xorg|wayland|Hyprland|sway|niri|sshd)$'\"\n"
+    "EARLYOOM_ARGS=\"-m 5 -s 10 -r 60 --avoid '(^|/)(init|systemd|Xorg|wayland|Hyprland|sway|niri|river|labwc|wayfire|kwin_wayland|gnome-shell|xfce4-session|i3|bspwm|dwm|awesome|gamescope|steam|sshd)$' --prefer '(^|/)(chrome|chromium|firefox|Web Content|electron)$'\"\n"
 }
 
 pub fn generate_issue() -> &'static str {
@@ -394,10 +420,18 @@ pub fn run_install(
         &probe.cpu_vendor,
         config.enable_snapper,
         has_gui,
+        config.network_stack,
     );
     for p in gpu_packages(config.gpu, config.kernel) {
         if !pkgs.contains(&p) {
             pkgs.push(p);
+        }
+    }
+    if config.gaming_preset {
+        for p in gaming_packages(config.gpu, config.kernel) {
+            if !pkgs.contains(&p) {
+                pkgs.push(p);
+            }
         }
     }
     for p in desktop_pkgs {
@@ -416,6 +450,7 @@ pub fn run_install(
     progress(0.14, "Ranking fastest Arch mirrors".to_string());
     let mut ranked_mirrorlist = String::new();
     let use_cachyos = config.kernel == KernelChoice::LinuxCachyos;
+    let use_multilib = config.gaming_preset;
     if dry_run {
         if let Some(m) = &config.selected_mirror_url {
             log(format!("[dry-run] using selected mirror {}", m));
@@ -424,6 +459,9 @@ pub fn run_install(
         }
         if use_cachyos {
             log("[dry-run] enabling [cachyos] repo (key F3B607488DB35A47) for linux-cachyos".to_string());
+        }
+        if use_multilib {
+            log("[dry-run] enabling [multilib] and gaming preset (gamemode, mangohud, lib32)".to_string());
         }
     } else {
         let candidates = crate::mirror::collect_candidates();
@@ -469,9 +507,9 @@ pub fn run_install(
     if dry_run {
         log(format!("[dry-run] pacstrap -K {} {}", MOUNT_ROOT, pkgs.join(" ")));
         std::thread::sleep(std::time::Duration::from_millis(250));
-    } else if use_cachyos {
-        let tmp_conf = "/tmp/kyokai-cachyos-pacman.conf";
-        fs::write(tmp_conf, generate_pacman_conf(true))
+    } else if use_cachyos || use_multilib {
+        let tmp_conf = "/tmp/kyokai-pacman.conf";
+        fs::write(tmp_conf, generate_pacman_conf(use_cachyos, use_multilib))
             .map_err(|e| format!("Failed to write {}: {}", tmp_conf, e))?;
         let mut args = vec!["-K", "-C", tmp_conf, MOUNT_ROOT];
         args.extend(pkgs.iter().copied());
@@ -485,7 +523,7 @@ pub fn run_install(
     }
     check_cancel(&cancel)?;
     progress(0.55, "Writing fstab, locale (en_US.UTF-8), and branding".to_string());
-    let fstab = generate_fstab(&storage, config.enable_snapper);
+    let fstab = generate_fstab(&storage, config.enable_snapper, probe.total_ram_mib);
     let meta = BootMeta {
         kernel_vmlinuz: config.kernel.vmlinuz().to_string(),
         kernel_initramfs: config.kernel.initramfs().to_string(),
@@ -522,7 +560,7 @@ pub fn run_install(
         write_target("/etc/lsb-release", &generate_lsb_release())?;
         write_target("/etc/issue", generate_issue())?;
         write_target("/etc/motd", "KyokaiLinux :: run kyokai-ctl status\n")?;
-        write_target("/etc/pacman.conf", &generate_pacman_conf(use_cachyos))?;
+        write_target("/etc/pacman.conf", &generate_pacman_conf(use_cachyos, use_multilib))?;
         if use_cachyos {
             write_target(
                 "/etc/pacman.d/cachyos-mirrorlist",
@@ -545,6 +583,41 @@ pub fn run_install(
             "/etc/systemd/oomd.conf.d/00-kyokai.conf",
             "[OOM]\nSwapUsedLimit=95%\nDefaultMemoryPressureDurationSec=20s\n",
         )?;
+        write_target(
+            "/etc/systemd/coredump.conf.d/00-kyokai.conf",
+            generate_coredump_config(),
+        )?;
+        write_target("/etc/tmpfiles.d/kyokai.conf", generate_tmpfiles_config())?;
+        write_target(
+            "/etc/udev/rules.d/60-kyokai-io.rules",
+            generate_io_udev_rules(),
+        )?;
+        if config.desktop_ids.iter().any(|id| id == "plasma") {
+            write_target(
+                "/etc/skel/.config/baloofilerc",
+                "[Basic Settings]\nIndexing-Enabled=false\n",
+            )?;
+        }
+        if config.desktop_ids.iter().any(|id| id == "gnome") {
+            write_target(
+                "/etc/xdg/autostart/org.freedesktop.Tracker3.Miner.Files.desktop",
+                "[Desktop Entry]\nHidden=true\n",
+            )?;
+            write_target(
+                "/etc/xdg/autostart/localsearch-3.desktop",
+                "[Desktop Entry]\nHidden=true\n",
+            )?;
+        }
+        if config.network_stack == NetworkStack::SystemdNetworkdIwd {
+            write_target(
+                "/etc/systemd/network/20-wired.network",
+                "[Match]\nName=en* eth*\n\n[Network]\nDHCP=yes\nIPv6PrivacyExtensions=yes\n",
+            )?;
+            write_target(
+                "/etc/systemd/network/25-wireless.network",
+                "[Match]\nName=wl*\n\n[Network]\nDHCP=yes\nIPv6PrivacyExtensions=yes\n",
+            )?;
+        }
         write_target("/etc/kyokai/logo.txt", generate_fastfetch_logo())?;
         write_target("/etc/fastfetch/config.jsonc", generate_fastfetch_config())?;
         write_target(
@@ -569,6 +642,10 @@ pub fn run_install(
             generate_journald_config(),
         )?;
         write_target("/etc/sysctl.d/99-kyokai.conf", generate_sysctl_config())?;
+        write_target(
+            "/etc/pacman.d/hooks/80-kyokai-bootspace.hook",
+            generate_bootspace_hook(),
+        )?;
         write_target(
             "/etc/pacman.d/hooks/90-kyokai-limine.hook",
             generate_limine_hook(),
@@ -656,18 +733,24 @@ pub fn run_install(
         } else {
             &config.root_password
         };
+        let net_script = match config.network_stack {
+            NetworkStack::NetworkManager => "systemctl enable NetworkManager.service\n",
+            NetworkStack::SystemdNetworkdIwd => {
+                "ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf\nsystemctl enable systemd-networkd.service systemd-resolved.service iwd.service\n"
+            }
+        };
         let mut chroot_script = format!(
             "ln -sf /usr/share/zoneinfo/{tz} /etc/localtime\n\
 hwclock --systohc\n\
 locale-gen\n\
 mkinitcpio -P\n\
 useradd -m -G wheel,audio,video,input,storage,network -s /bin/bash {user}\n\
-echo '{user}:{pw}' | chpasswd\n\
-echo 'root:{rpw}' | chpasswd\n\
+printf '%s:%s\\n' '{user}' '{pw}' | chpasswd\n\
+printf 'root:%s\\n' '{rpw}' | chpasswd\n\
 echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/10-wheel\n\
 chmod 440 /etc/sudoers.d/10-wheel\n\
 chmod 755 /usr/local/bin/kyokai-ctl 2>/dev/null || true\n\
-systemctl enable NetworkManager.service\n\
+{net_script}\
 systemctl enable earlyoom.service\n\
 systemctl enable irqbalance.service\n\
 systemctl enable ananicy-cpp.service\n\
@@ -682,6 +765,7 @@ systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.se
             user = config.username.trim(),
             pw = escape_single_quotes(&config.password),
             rpw = escape_single_quotes(root_pw),
+            net_script = net_script,
         );
         if config.enable_snapper {
             chroot_script.push_str(

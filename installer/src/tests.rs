@@ -1,4 +1,4 @@
-use crate::catalog::{DESKTOPS, base_packages, find_desktop, gpu_packages, resolve_desktop_selection};
+use crate::catalog::{DESKTOPS, base_packages, find_desktop, gaming_packages, gpu_packages, resolve_desktop_selection};
 use crate::disk::{BTRFS_OPTS, PreparedStorage, RollbackStack, partition_path_for_number, validate_target};
 use crate::i18n::{UiLang, strings};
 use crate::install::{
@@ -9,7 +9,7 @@ use crate::mirror::{
     RankedMirror, extract_mirrors_from_mirrorlist, format_speed, parse_curl_speed, render_mirrorlist,
 };
 use crate::model::{
-    FirmwareMode, GpuChoice, InstallConfig, InstallTargetMode, KernelChoice, OS_NAME,
+    FirmwareMode, GpuChoice, InstallConfig, InstallTargetMode, KernelChoice, NetworkStack, OS_NAME,
     PartitionInfo, RollbackAction,
 };
 use crate::probe::{
@@ -133,12 +133,13 @@ fn fstab_uses_btrfs_zstd3_on_every_subvolume() {
         shared_esp: false,
         disk_path: "/dev/vda".to_string(),
     };
-    let fstab = generate_fstab(&st, true);
+    let fstab = generate_fstab(&st, true, 16384);
     assert!(fstab.contains(&format!("subvol=@,{}", BTRFS_OPTS)));
     assert!(fstab.contains(&format!("subvol=@home,{}", BTRFS_OPTS)));
     assert!(fstab.contains(&format!("subvol=@log,{}", BTRFS_OPTS)));
     assert!(fstab.contains(&format!("subvol=@pkg,{}", BTRFS_OPTS)));
     assert!(fstab.contains(&format!("subvol=@snapshots,{}", BTRFS_OPTS)));
+    assert!(fstab.contains("size=4096M"));
 }
 
 #[test]
@@ -182,11 +183,26 @@ fn cachyos_kernel_and_timezone_split_work() {
             .contains(&"linux-cachyos-nvidia-open")
     );
     assert!(
-        base_packages(KernelChoice::LinuxCachyos, "intel", true, true)
+        base_packages(KernelChoice::LinuxCachyos, "intel", true, true, NetworkStack::SystemdNetworkdIwd)
             .contains(&"cachyos-keyring")
     );
-    assert!(crate::install::generate_pacman_conf(true).contains("[cachyos]"));
-    assert!(!crate::install::generate_pacman_conf(false).contains("[cachyos]"));
+    assert!(
+        base_packages(KernelChoice::Linux, "intel", false, false, NetworkStack::SystemdNetworkdIwd)
+            .contains(&"iwd")
+    );
+    assert!(
+        gaming_packages(GpuChoice::NvidiaOpen, KernelChoice::LinuxCachyos)
+            .contains(&"scx-scheds")
+    );
+    assert!(
+        gaming_packages(GpuChoice::NvidiaOpen, KernelChoice::Linux)
+            .contains(&"lib32-nvidia-utils")
+    );
+    assert!(crate::install::generate_pacman_conf(true, true).contains("[cachyos]"));
+    assert!(crate::install::generate_pacman_conf(false, true).contains("[multilib]"));
+    assert!(!crate::install::generate_pacman_conf(false, false).contains("[cachyos]"));
+    assert!(crate::install::generate_sysctl_config().contains("tcp_congestion_control = bbr"));
+    assert!(crate::install::generate_bootspace_hook().contains("AbortOnFail"));
     let probe = crate::model::SystemProbe {
         firmware: FirmwareMode::Uefi,
         disks: vec![],
@@ -217,7 +233,7 @@ fn cachyos_kernel_and_timezone_split_work() {
 fn desktop_catalog_branding_and_languages_are_valid() {
     assert!(DESKTOPS.len() >= 30);
     assert_eq!(find_desktop("hyprland").display_manager, Some("greetd"));
-    let base = base_packages(KernelChoice::Linux, "amd", true, true);
+    let base = base_packages(KernelChoice::Linux, "amd", true, true, NetworkStack::NetworkManager);
     assert!(base.contains(&"earlyoom"));
     assert!(base.contains(&"irqbalance"));
     assert!(base.contains(&"ananicy-cpp"));
@@ -329,6 +345,8 @@ fn tui_renders_every_wizard_screen_centered_without_bottom_hints() {
         crate::state::Screen::TimezoneRegion,
         crate::state::Screen::TimezoneCity,
         crate::state::Screen::Snapshots,
+        crate::state::Screen::Network,
+        crate::state::Screen::Gaming,
         crate::state::Screen::Mirror,
         crate::state::Screen::Summary,
         crate::state::Screen::Installing,

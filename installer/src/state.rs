@@ -4,7 +4,7 @@ use crate::i18n::{UiLang, strings};
 use crate::mirror::{RankedMirror, collect_candidates, rank_mirrors};
 use crate::model::{
     DiskInfo, ESP_SIZE_MIB, GpuChoice, InstallConfig, InstallTargetMode, KernelChoice,
-    MIN_ROOT_BYTES, SystemProbe,
+    MIN_ROOT_BYTES, NetworkStack, SystemProbe,
 };
 use crate::probe::suggest_gpu_choice;
 use std::sync::Arc;
@@ -23,6 +23,8 @@ pub enum Screen {
     TimezoneRegion,
     TimezoneCity,
     Snapshots,
+    Network,
+    Gaming,
     Mirror,
     Summary,
     Installing,
@@ -44,6 +46,8 @@ impl Screen {
             Self::TimezoneRegion => s.step_tz_region,
             Self::TimezoneCity => s.step_tz_city,
             Self::Snapshots => s.step_snapshots,
+            Self::Network => s.step_network,
+            Self::Gaming => s.step_gaming,
             Self::Mirror => s.step_mirror,
             Self::Summary => s.step_summary,
             Self::Installing => s.step_installing,
@@ -108,6 +112,8 @@ pub struct App {
     pub tz_city_cursor: usize,
     pub selected_tz_region: String,
     pub snap_cursor: usize,
+    pub net_cursor: usize,
+    pub gaming_cursor: usize,
     pub mirror_options: Vec<RankedMirror>,
     pub mirror_cursor: usize,
     pub mirrors_probed: bool,
@@ -166,6 +172,8 @@ impl App {
             tz_city_cursor: 0,
             selected_tz_region: String::new(),
             snap_cursor: 0,
+            net_cursor: 0,
+            gaming_cursor: 0,
             mirror_options: Vec::new(),
             mirror_cursor: 0,
             mirrors_probed: false,
@@ -318,6 +326,8 @@ impl App {
             }
             Screen::TimezoneCity => self.tz_city_cursor = self.tz_city_cursor.saturating_sub(1),
             Screen::Snapshots => self.snap_cursor = self.snap_cursor.saturating_sub(1),
+            Screen::Network => self.net_cursor = self.net_cursor.saturating_sub(1),
+            Screen::Gaming => self.gaming_cursor = self.gaming_cursor.saturating_sub(1),
             Screen::Mirror => self.mirror_cursor = self.mirror_cursor.saturating_sub(1),
             Screen::Summary => self.summary_cursor = self.summary_cursor.saturating_sub(1),
             _ => {}
@@ -368,6 +378,16 @@ impl App {
                     self.snap_cursor += 1;
                 }
             }
+            Screen::Network => {
+                if self.net_cursor < 1 {
+                    self.net_cursor += 1;
+                }
+            }
+            Screen::Gaming => {
+                if self.gaming_cursor < 1 {
+                    self.gaming_cursor += 1;
+                }
+            }
             Screen::Mirror => {
                 let total = self.mirror_options.len() + 1;
                 if self.mirror_cursor + 1 < total {
@@ -408,7 +428,9 @@ impl App {
                     self.screen = Screen::TimezoneCity;
                 }
             }
-            Screen::Mirror => self.screen = Screen::Snapshots,
+            Screen::Network => self.screen = Screen::Snapshots,
+            Screen::Gaming => self.screen = Screen::Network,
+            Screen::Mirror => self.screen = Screen::Gaming,
             Screen::Summary => self.screen = Screen::Mirror,
             Screen::Installing => self.modal = Some(Modal::ConfirmCancelInstall),
             Screen::Done => self.should_quit = true,
@@ -506,6 +528,14 @@ impl App {
             }
             Screen::Snapshots => {
                 self.config.enable_snapper = self.snap_cursor == 0;
+                self.screen = Screen::Network;
+            }
+            Screen::Network => {
+                self.config.network_stack = NetworkStack::ALL[self.net_cursor];
+                self.screen = Screen::Gaming;
+            }
+            Screen::Gaming => {
+                self.config.gaming_preset = self.gaming_cursor == 1;
                 self.ensure_mirrors_probed();
                 self.mirror_cursor = 0;
                 self.screen = Screen::Mirror;

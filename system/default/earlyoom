@@ -1,1 +1,1 @@
-EARLYOOM_ARGS="-m 5 -s 10 -r 60 --avoid '(^|/)(init|systemd|Xorg|wayland|Hyprland|sway|niri|sshd)$'"
+EARLYOOM_ARGS="-m 5 -s 10 -r 60 --avoid '(^|/)(init|systemd|Xorg|wayland|Hyprland|sway|niri|river|labwc|wayfire|kwin_wayland|gnome-shell|xfce4-session|i3|bspwm|dwm|awesome|gamescope|steam|sshd)$' --prefer '(^|/)(chrome|chromium|firefox|Web Content|electron)$'"

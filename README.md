@@ -38,19 +38,22 @@ Telegram: https://t.me/kyokailinux
 - **Multi-select environments:** pick one or several of 34 DEs/WMs at once (`Space` toggles, `Enter` moves on). Only one display manager is enabled to avoid systemd conflicts.
 - **Windows dual-boot & real rollback:** plain disk options (`Install alongside Windows`, `Use free space`, `Erase entire disk`, `cfdisk`). Leaves Windows ESP untouched and restores the backed-up partition table if you cancel or hit an error.
 - **Built-in speed-ranked mirror picker:** downloads a real 2 MiB slice from Arch mirrors in parallel and ranks by actual MB/s (not just ping).
-- **Btrfs `zstd:3` & stays clean:** `@`, `@home`, `@log`, `@pkg`, optional `@snapshots` (latest 1-2 shown in Limine). Ships `zram`, `earlyoom`, `irqbalance`, `ananicy-cpp`, `systemd-oomd`, `journald` 128M cap, `paccache -rk2` hook, weekly cleanup, monthly `fstrim`/`scrub`/`balance`, `DefaultTimeoutStopSec=15s`.
-- **Update without reinstalling:** `kyokai-update` pulls latest custom configs/scripts straight from GitHub (no VPS needed). Also ships `repo/PKGBUILD` (`kyokai-core`) built in GitHub Actions.
+- **Btrfs `zstd:3` & stays clean:** `@`, `@home`, `@log`, `@pkg`, optional `@snapshots` (latest 1-2 shown in Limine). Ships `zram`, bounded `/tmp`, `coredumpd` off, `earlyoom`, `irqbalance`, `ananicy-cpp`, `systemd-oomd`, `TCP BBR + fq`, `dirty_bytes=256M`, `split_lock_mitigate=0`, `udev` I/O schedulers (`none`/`mq-deadline`/`bfq`), disabled GNOME/KDE indexers, `/boot` free-space pacman hook, `journald` `128M`, `/var/tmp` `7d`, `paccache -rk2`, weekly cleanup + stale thumbnails, monthly `fstrim`/`scrub`/`balance`, `DefaultTimeoutStopSec=15s`.
+- **Network & Gaming options:** choose `NetworkManager` or low-RAM `systemd-networkd + iwd`; optional Gaming preset enables `[multilib]` with `gamemode`, `mangohud`, `lib32` Vulkan/GPU libs, and `scx-scheds` (on `linux-cachyos`).
+- **Update & maintain:** `sudo kyokai-update` pulls latest custom configs/scripts/hooks/rules from GitHub (no VPS). `kyokai-ctl` adds `status`, `clean [--deep]`, `export`/`restore`, `check-boot`, `repo-enable`, `rank-mirrors`, `limine-sync`, `welcome`. Also ships `repo/PKGBUILD` (`kyokai-core`).
 - **Audio, GPU & fonts:** PipeWire + WirePlumber + `sof-firmware`, `lspci` GPU detection, `wqy-microhei` bundled for crisp CJK rendering on desktop terminals.
 
 ### Commands
 
 ```bash
-kyokai-update
+sudo kyokai-update
 kyokai-ctl status
-kyokai-ctl clean
-kyokai-ctl rank-mirrors
+sudo kyokai-ctl clean --deep
+kyokai-ctl export
+sudo kyokai-ctl restore ~/.config/kyokai/packages.txt
+sudo kyokai-ctl rank-mirrors
 kyokai-ctl snapshot-list
-kyokai-ctl limine-sync
+sudo kyokai-ctl limine-sync
 kyokai-ctl welcome
 ```
 
@@ -74,8 +77,9 @@ python3 scripts/verify-rules.py
 - **Выбор нескольких окружений сразу:** 34 DE/WM (`Пробел` отмечает, `Enter` идёт дальше). Включается только один display manager, чтобы не было конфликтов.
 - **Дуалбут с Windows и откат:** понятные пункты (`Рядом с Windows`, `В свободное место`, `Стереть весь диск`, `cfdisk`). Windows ESP не трогается, при отмене/ошибке таблица разделов откатывается обратно.
 - **Подбор быстрых зеркал по реальной скорости:** качает тестовый фрагмент 2 МБ с зеркал Arch и сортирует по фактическим MB/s, а не по пингу.
-- **Btrfs `zstd:3` и защита от зависаний:** `@`, `@home`, `@log`, `@pkg`, опционально `@snapshots` (в Limine добавляются только последние 1-2). Встроены `zram`, `earlyoom`, `irqbalance`, `ananicy-cpp`, `systemd-oomd`, `journald` `128M`, `paccache -rk2`, еженедельная чистка, ежемесячные `fstrim`/`scrub`/`balance`, таймаут служб `15s`.
-- **Обновление без переустановки:** `kyokai-update` скачивает свежие конфиги и скрипты прямо с GitHub (без VPS). Также есть `repo/PKGBUILD` (`kyokai-core`), собираемый в GitHub Actions.
+- **Btrfs `zstd:3` и защита от засорения/фризов:** `@`, `@home`, `@log`, `@pkg`, опционально `@snapshots` (в Limine только последние 1-2). Встроены `zram`, ограниченный `/tmp`, выключенный `coredumpd`, `earlyoom`, `irqbalance`, `ananicy-cpp`, `systemd-oomd`, `TCP BBR + fq`, `dirty_bytes=256M`, `split_lock_mitigate=0`, `udev` I/O (`none`/`mq-deadline`/`bfq`), отключённые индексаторы GNOME/KDE, хук свободного места `/boot`, `journald` `128M`, `/var/tmp` `7d`, `paccache -rk2`, еженедельная чистка кэша и миниатюр, ежемесячные `fstrim`/`scrub`/`balance`, таймаут служб `15s`.
+- **Выбор сети и игровой пресет:** `NetworkManager` или лёгкий `systemd-networkd + iwd`; игровой пресет включает `[multilib]` и ставит `gamemode`, `mangohud`, `lib32` Vulkan/GPU и `scx-scheds` (на `linux-cachyos`).
+- **Обновление и обслуживание:** `sudo kyokai-update` подтягивает свежие конфиги, хуки и правила с GitHub (без VPS). В `kyokai-ctl`: `status`, `clean [--deep]`, `export`/`restore`, `check-boot`, `repo-enable`, `rank-mirrors`, `limine-sync`, `welcome`. Также есть `repo/PKGBUILD` (`kyokai-core`).
 - **Звук, GPU и шрифты:** PipeWire + WirePlumber + `sof-firmware`, автодетект видеокарты через `lspci`, встроен `wqy-microhei` для нормального рендера символов на десктопе.
 
 ## License

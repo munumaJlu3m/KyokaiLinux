@@ -31,6 +31,8 @@ const TELEGRAM_URL: &str = "https://t.me/kyokailinux";
 const HANDBOOK_URL: &str = "https://munumajlu3m.github.io/KyokaiLinux/";
 const DISCORD_INFO: &str = "https://github.com/munumaJlu3m/KyokaiLinux#community (invite soon)";
 const MAX_LIMINE_SNAPSHOTS: usize = 2;
+const MIN_BOOT_FREE_BYTES: u64 = 60 * 1024 * 1024;
+const KYOKAI_REPO_DB: &str = "https://munumajlu3m.github.io/KyokaiLinux/repo/x86_64/kyokai.db";
 
 const DEFAULT_MIRRORS: &[&str] = &[
     "https://mirror.yandex.ru/archlinux/$repo/os/$arch",
@@ -193,10 +195,11 @@ fn cmd_welcome(once: bool) -> Result<(), String> {
     println!();
     println!("  Commands:");
     println!("    kyokai-update             update configs from GitHub");
-    println!("    kyokai-ctl status         filesystem, zram, timers");
-    println!("    kyokai-ctl clean          prune cache, logs, orphans");
+    println!("    kyokai-ctl status         health, zram, /boot, .pacnew");
+    println!("    kyokai-ctl clean [--deep] prune cache, logs, thumbnails");
+    println!("    kyokai-ctl export [file]  save installed package list");
+    println!("    kyokai-ctl restore <file> restore package list");
     println!("    kyokai-ctl rank-mirrors   pick top 5 fastest mirrors");
-    println!("    kyokai-ctl snapshot-list  list snapper snapshots");
     println!("    kyokai-ctl limine-sync    rebuild limine.conf + 1-2 snapshots");
     println!("    kyokai-ctl welcome        show this screen again");
     println!();
@@ -245,6 +248,39 @@ fn cmd_limine_sync() -> Result<(), String> {
         LIMINE_CONF_PATH,
         snaps.len()
     );
+    Ok(())
+}
+
+fn parse_df_avail_bytes(output: &str) -> Option<u64> {
+    let line = output.lines().nth(1)?;
+    line.split_whitespace().next()?.parse::<u64>().ok()
+}
+
+fn boot_free_bytes() -> Option<u64> {
+    let out = Command::new("df")
+        .args(["-B1", "--output=avail", "/boot"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    parse_df_avail_bytes(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn cmd_check_boot() -> Result<(), String> {
+    if !Path::new("/boot").exists() {
+        return Ok(());
+    }
+    let Some(avail) = boot_free_bytes() else {
+        return Ok(());
+    };
+    if avail < MIN_BOOT_FREE_BYTES {
+        return Err(format!(
+            "/boot has only {} MiB free (need at least {} MiB). Clean old kernels before upgrading.",
+            avail / (1024 * 1024),
+            MIN_BOOT_FREE_BYTES / (1024 * 1024)
+        ));
+    }
     Ok(())
 }
 
@@ -300,7 +336,8 @@ fn cmd_rank_mirrors() -> Result<(), String> {
         .into_iter()
         .map(|m| {
             thread::spawn(move || {
-                let url = m.replace("$repo", "extra").replace("$arch", "x86_64") + "/extra.db";
+                let extra_url =
+                    m.replace("$repo", "extra").replace("$arch", "x86_64") + "/extra.db";
                 let out = Command::new("curl")
                     .args([
                         "-sL",
@@ -314,11 +351,31 @@ fn cmd_rank_mirrors() -> Result<(), String> {
                         "/dev/null",
                         "-w",
                         "%{http_code} %{speed_download}",
-                        &url,
+                        &extra_url,
                     ])
                     .output()
                     .ok()?;
-                let speed = parse_curl_speed(&String::from_utf8_lossy(&out.stdout))?;
+                if let Some(speed) = parse_curl_speed(&String::from_utf8_lossy(&out.stdout)) {
+                    return Some((speed, m));
+                }
+                let core_url =
+                    m.replace("$repo", "core").replace("$arch", "x86_64") + "/core.db";
+                let fallback = Command::new("curl")
+                    .args([
+                        "-sL",
+                        "--max-time",
+                        "3",
+                        "--connect-timeout",
+                        "2",
+                        "-o",
+                        "/dev/null",
+                        "-w",
+                        "%{http_code} %{speed_download}",
+                        &core_url,
+                    ])
+                    .output()
+                    .ok()?;
+                let speed = parse_curl_speed(&String::from_utf8_lossy(&fallback.stdout))?;
                 Some((speed, m))
             })
         })
@@ -345,27 +402,193 @@ fn cmd_rank_mirrors() -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_clean(auto: bool) -> Result<(), String> {
+fn count_pacnew_files(dir: &Path, count: &mut usize) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if path.is_dir() {
+            count_pacnew_files(&path, count);
+        } else if name.ends_with(".pacnew") {
+            *count += 1;
+        }
+    }
+}
+
+fn prune_old_thumbnails() {
+    let Ok(users) = fs::read_dir("/home") else {
+        return;
+    };
+    for entry in users.flatten() {
+        let thumbs = entry.path().join(".cache/thumbnails");
+        if thumbs.is_dir() {
+            let _ = Command::new("find")
+                .args([
+                    &thumbs.to_string_lossy(),
+                    "-type",
+                    "f",
+                    "-mtime",
+                    "+30",
+                    "-delete",
+                ])
+                .status();
+        }
+    }
+}
+
+fn prune_dev_caches() {
+    let Ok(users) = fs::read_dir("/home") else {
+        return;
+    };
+    for entry in users.flatten() {
+        for sub in [".cache/pip", ".cache/npm", ".cache/yay", ".cache/paru/clone"] {
+            let dir = entry.path().join(sub);
+            if dir.is_dir() {
+                let _ = fs::remove_dir_all(&dir);
+            }
+        }
+    }
+}
+
+fn list_orphans() -> Vec<String> {
+    let Ok(out) = Command::new("pacman").args(["-Qtdq"]).output() else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.trim().to_string())
+        .collect()
+}
+
+fn cmd_clean(auto: bool, deep: bool) -> Result<(), String> {
     println!("KyokaiLinux maintenance starting...");
-    let _ = Command::new("paccache").args(["-rk2"]).status();
+    let keep = if deep { "-rk1" } else { "-rk2" };
+    let _ = Command::new("paccache").args([keep]).status();
     let _ = Command::new("paccache").args(["-ruk0"]).status();
     let _ = Command::new("journalctl")
         .args(["--vacuum-size=128M", "--vacuum-time=2weeks"])
         .status();
+    prune_old_thumbnails();
+    if deep {
+        prune_dev_caches();
+        let orphans = list_orphans();
+        if !orphans.is_empty() {
+            let mut args = vec!["-Rns", "--noconfirm"];
+            args.extend(orphans.iter().map(|s| s.as_str()));
+            let _ = Command::new("pacman").args(&args).status();
+        }
+    }
     if !auto {
-        if let Ok(out) = Command::new("pacman").args(["-Qtdq"]).output() {
-            let list = String::from_utf8_lossy(&out.stdout);
-            let orphans: Vec<&str> = list.lines().filter(|l| !l.trim().is_empty()).collect();
-            if orphans.is_empty() {
-                println!("No orphan packages found.");
-            } else {
-                println!("Orphan packages ({}): {}", orphans.len(), orphans.join(" "));
-                println!("Remove with: sudo pacman -Rns $(pacman -Qtdq)");
-            }
+        let orphans = list_orphans();
+        if orphans.is_empty() {
+            println!("No orphan packages found.");
+        } else {
+            println!("Orphan packages ({}): {}", orphans.len(), orphans.join(" "));
+            println!("Remove with: sudo kyokai-ctl clean --deep");
+        }
+        let mut pacnew = 0usize;
+        count_pacnew_files(Path::new("/etc"), &mut pacnew);
+        if pacnew > 0 {
+            println!(".pacnew files in /etc: {} (review with pacdiff)", pacnew);
         }
         let _ = Command::new("btrfs").args(["filesystem", "df", "/"]).status();
     }
     println!("Maintenance complete.");
+    Ok(())
+}
+
+fn default_export_path() -> PathBuf {
+    if let Some(home) = env::var_os("HOME") {
+        PathBuf::from(home).join(".config/kyokai/packages.txt")
+    } else {
+        PathBuf::from("kyokai-packages.txt")
+    }
+}
+
+fn cmd_export(path_arg: Option<&str>) -> Result<(), String> {
+    let out_path = path_arg
+        .map(PathBuf::from)
+        .unwrap_or_else(default_export_path);
+    if let Some(parent) = out_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let out = Command::new("pacman")
+        .args(["-Qqen"])
+        .output()
+        .map_err(|e| format!("Failed to run pacman: {}", e))?;
+    if !out.status.success() {
+        return Err("pacman -Qqen failed".to_string());
+    }
+    let mut pkgs: Vec<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
+    pkgs.sort();
+    pkgs.dedup();
+    fs::write(&out_path, pkgs.join("\n") + "\n")
+        .map_err(|e| format!("Failed to write {}: {}", out_path.display(), e))?;
+    println!("Exported {} packages to {}", pkgs.len(), out_path.display());
+    Ok(())
+}
+
+fn cmd_restore(path_arg: Option<&str>) -> Result<(), String> {
+    if !is_root() {
+        return Err("Run as root: sudo kyokai-ctl restore <file>".to_string());
+    }
+    let in_path = path_arg
+        .map(PathBuf::from)
+        .unwrap_or_else(default_export_path);
+    let raw = fs::read_to_string(&in_path)
+        .map_err(|e| format!("Failed to read {}: {}", in_path.display(), e))?;
+    let pkgs: Vec<&str> = raw
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty())
+        .collect();
+    if pkgs.is_empty() {
+        return Err("Package list is empty".to_string());
+    }
+    let mut args = vec!["-S", "--needed"];
+    args.extend(pkgs);
+    let status = Command::new("pacman")
+        .args(&args)
+        .status()
+        .map_err(|e| format!("Failed to start pacman: {}", e))?;
+    if !status.success() {
+        return Err("pacman restore failed".to_string());
+    }
+    Ok(())
+}
+
+fn cmd_repo_enable() -> Result<(), String> {
+    if !is_root() {
+        return Err("Run as root: sudo kyokai-ctl repo-enable".to_string());
+    }
+    let ok = Command::new("curl")
+        .args(["-fsIL", "--max-time", "5", KYOKAI_REPO_DB])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !ok {
+        return Err("Kyokai repo DB is not published on GitHub Pages yet; use kyokai-update instead.".to_string());
+    }
+    let conf = fs::read_to_string("/etc/pacman.conf")
+        .map_err(|e| format!("Failed to read /etc/pacman.conf: {}", e))?;
+    if conf.lines().any(|l| l.trim() == "[kyokai]") {
+        println!("[kyokai] is already enabled.");
+        return Ok(());
+    }
+    let updated = format!(
+        "{}\n[kyokai]\nSigLevel = Optional TrustAll\nServer = https://munumajlu3m.github.io/KyokaiLinux/repo/$arch\n",
+        conf.trim_end()
+    );
+    fs::write("/etc/pacman.conf", updated)
+        .map_err(|e| format!("Failed to write /etc/pacman.conf: {}", e))?;
+    println!("Enabled [kyokai] repository in /etc/pacman.conf.");
     Ok(())
 }
 
@@ -390,7 +613,25 @@ fn cmd_status() -> Result<(), String> {
     let _ = Command::new("findmnt")
         .args(["-o", "TARGET,FSTYPE,OPTIONS", "/"])
         .status();
+    if let Some(avail) = boot_free_bytes() {
+        println!("/boot free :: {} MiB", avail / (1024 * 1024));
+    }
     let _ = Command::new("swapon").args(["--show"]).status();
+    let orphans = list_orphans();
+    println!("Orphans    :: {}", orphans.len());
+    let mut pacnew = 0usize;
+    count_pacnew_files(Path::new("/etc"), &mut pacnew);
+    println!(".pacnew    :: {}", pacnew);
+    if let Ok(out) = Command::new("systemctl")
+        .args(["--failed", "--no-legend", "--plain"])
+        .output()
+    {
+        let failed = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .count();
+        println!("Failed     :: {} unit(s)", failed);
+    }
     let _ = Command::new("systemctl")
         .args([
             "list-timers",
@@ -431,13 +672,17 @@ fn cmd_update() -> Result<(), String> {
         ("system/issue", "/etc/issue"),
         ("system/fastfetch/config.jsonc", "/etc/fastfetch/config.jsonc"),
         ("system/fastfetch/logo.txt", "/etc/kyokai/logo.txt"),
+        ("system/pacman.d/hooks/80-kyokai-bootspace.hook", "/etc/pacman.d/hooks/80-kyokai-bootspace.hook"),
         ("system/pacman.d/hooks/90-kyokai-limine.hook", "/etc/pacman.d/hooks/90-kyokai-limine.hook"),
         ("system/pacman.d/hooks/95-kyokai-paccache.hook", "/etc/pacman.d/hooks/95-kyokai-paccache.hook"),
         ("system/sysctl.d/99-kyokai.conf", "/etc/sysctl.d/99-kyokai.conf"),
         ("system/systemd/zram-generator.conf", "/etc/systemd/zram-generator.conf"),
         ("system/systemd/journald.conf.d/00-kyokai.conf", "/etc/systemd/journald.conf.d/00-kyokai.conf"),
+        ("system/systemd/coredump.conf.d/00-kyokai.conf", "/etc/systemd/coredump.conf.d/00-kyokai.conf"),
         ("system/systemd/oomd.conf.d/00-kyokai.conf", "/etc/systemd/oomd.conf.d/00-kyokai.conf"),
         ("system/systemd/system.conf.d/00-kyokai.conf", "/etc/systemd/system.conf.d/00-kyokai.conf"),
+        ("system/tmpfiles.d/kyokai.conf", "/etc/tmpfiles.d/kyokai.conf"),
+        ("system/udev/rules.d/60-kyokai-io.rules", "/etc/udev/rules.d/60-kyokai-io.rules"),
         ("system/default/earlyoom", "/etc/default/earlyoom"),
         ("system/systemd/timers/kyokai-btrfs-scrub.service", "/etc/systemd/system/kyokai-btrfs-scrub.service"),
         ("system/systemd/timers/kyokai-btrfs-scrub.timer", "/etc/systemd/system/kyokai-btrfs-scrub.timer"),
@@ -462,11 +707,9 @@ fn cmd_update() -> Result<(), String> {
             .unwrap_or(false);
         if ok {
             let size = fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
-            if size > 0 {
-                if fs::rename(&tmp, dst).is_ok() {
-                    updated += 1;
-                    continue;
-                }
+            if size > 0 && fs::rename(&tmp, dst).is_ok() {
+                updated += 1;
+                continue;
             }
             let _ = fs::remove_file(&tmp);
         }
@@ -474,6 +717,9 @@ fn cmd_update() -> Result<(), String> {
         eprintln!("  skipped: {}", rel);
     }
     let _ = Command::new("systemctl").args(["daemon-reload"]).status();
+    let _ = Command::new("sysctl").args(["--system"]).status();
+    let _ = Command::new("systemd-tmpfiles").args(["--create"]).status();
+    let _ = Command::new("udevadm").args(["control", "--reload"]).status();
     if Path::new(BOOT_META_PATH).exists() {
         let _ = cmd_limine_sync();
     }
@@ -482,12 +728,7 @@ fn cmd_update() -> Result<(), String> {
         .unwrap_or(false);
     if has_kyokai_repo {
         let repo_ok = Command::new("curl")
-            .args([
-                "-fsIL",
-                "--max-time",
-                "5",
-                "https://munumajlu3m.github.io/KyokaiLinux/repo/x86_64/kyokai.db",
-            ])
+            .args(["-fsIL", "--max-time", "5", KYOKAI_REPO_DB])
             .status()
             .map(|s| s.success())
             .unwrap_or(false);
@@ -513,16 +754,23 @@ fn main() -> ExitCode {
     } else {
         match args.first().map(|s| s.as_str()) {
             Some("limine-sync") => cmd_limine_sync(),
+            Some("check-boot") => cmd_check_boot(),
             Some("rank-mirrors") => cmd_rank_mirrors(),
             Some("update") => cmd_update(),
-            Some("clean") => cmd_clean(args.iter().any(|a| a == "--auto")),
+            Some("clean") => cmd_clean(
+                args.iter().any(|a| a == "--auto"),
+                args.iter().any(|a| a == "--deep"),
+            ),
+            Some("export") => cmd_export(args.get(1).map(|s| s.as_str())),
+            Some("restore") => cmd_restore(args.get(1).map(|s| s.as_str())),
+            Some("repo-enable") => cmd_repo_enable(),
             Some("snapshot-list") => cmd_snapshot_list(),
             Some("status") => cmd_status(),
             Some("welcome") => cmd_welcome(args.iter().any(|a| a == "--once")),
             Some("welcome-desktop") => cmd_welcome_desktop(),
             _ => {
                 println!("KyokaiLinux control utility");
-                println!("Usage: kyokai-ctl <update|welcome [--once]|welcome-desktop|limine-sync|rank-mirrors|clean [--auto]|snapshot-list|status>");
+                println!("Usage: kyokai-ctl <update|check-boot|export [file]|restore <file>|repo-enable|welcome [--once]|welcome-desktop|limine-sync|rank-mirrors|clean [--auto|--deep]|snapshot-list|status>");
                 Ok(())
             }
         }
@@ -563,5 +811,12 @@ mod tests {
         assert!(!conf.contains("snapshot #10"));
         assert!(conf.contains("subvol=@snapshots/12/snapshot"));
         assert!(conf.contains("efi_chainload"));
+    }
+
+    #[test]
+    fn df_and_speed_parsers_work() {
+        assert_eq!(parse_df_avail_bytes("Avail\n524288000\n"), Some(524_288_000));
+        assert_eq!(parse_curl_speed("206 2300000.0"), Some(2_300_000));
+        assert_eq!(format_speed(2_097_152), "2.0 MB/s");
     }
 }

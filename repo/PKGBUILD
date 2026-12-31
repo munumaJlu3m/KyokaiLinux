@@ -1,5 +1,5 @@
 pkgname=kyokai-core
-pkgver=0.2.0
+pkgver=1.0.0
 pkgrel=1
 pkgdesc="KyokaiLinux control utility, branding, hooks, and maintenance timers"
 arch=('x86_64')
@@ -22,11 +22,15 @@ package() {
     install -Dm644 "$root/system/issue" "$pkgdir/etc/issue"
     install -Dm644 "$root/system/fastfetch/config.jsonc" "$pkgdir/etc/fastfetch/config.jsonc"
     install -Dm644 "$root/system/fastfetch/logo.txt" "$pkgdir/etc/kyokai/logo.txt"
+    install -Dm644 "$root/system/pacman.d/hooks/80-kyokai-bootspace.hook" "$pkgdir/etc/pacman.d/hooks/80-kyokai-bootspace.hook"
     install -Dm644 "$root/system/pacman.d/hooks/90-kyokai-limine.hook" "$pkgdir/etc/pacman.d/hooks/90-kyokai-limine.hook"
     install -Dm644 "$root/system/pacman.d/hooks/95-kyokai-paccache.hook" "$pkgdir/etc/pacman.d/hooks/95-kyokai-paccache.hook"
     install -Dm644 "$root/system/sysctl.d/99-kyokai.conf" "$pkgdir/etc/sysctl.d/99-kyokai.conf"
     install -Dm644 "$root/system/systemd/zram-generator.conf" "$pkgdir/etc/systemd/zram-generator.conf"
     install -Dm644 "$root/system/systemd/journald.conf.d/00-kyokai.conf" "$pkgdir/etc/systemd/journald.conf.d/00-kyokai.conf"
+    install -Dm644 "$root/system/systemd/coredump.conf.d/00-kyokai.conf" "$pkgdir/etc/systemd/coredump.conf.d/00-kyokai.conf"
+    install -Dm644 "$root/system/tmpfiles.d/kyokai.conf" "$pkgdir/etc/tmpfiles.d/kyokai.conf"
+    install -Dm644 "$root/system/udev/rules.d/60-kyokai-io.rules" "$pkgdir/etc/udev/rules.d/60-kyokai-io.rules"
     install -Dm644 "$root/system/systemd/timers/kyokai-btrfs-scrub.service" "$pkgdir/etc/systemd/system/kyokai-btrfs-scrub.service"
     install -Dm644 "$root/system/systemd/timers/kyokai-btrfs-scrub.timer" "$pkgdir/etc/systemd/system/kyokai-btrfs-scrub.timer"
     install -Dm644 "$root/system/systemd/timers/kyokai-btrfs-balance.service" "$pkgdir/etc/systemd/system/kyokai-btrfs-balance.service"

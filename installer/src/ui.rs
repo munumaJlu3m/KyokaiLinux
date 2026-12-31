@@ -56,6 +56,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Screen::TimezoneRegion => draw_timezone_region(frame, area, app),
         Screen::TimezoneCity => draw_timezone_city(frame, area, app),
         Screen::Snapshots => draw_snapshots(frame, area, app),
+        Screen::Network => draw_network(frame, area, app),
+        Screen::Gaming => draw_gaming(frame, area, app),
         Screen::Mirror => draw_mirror(frame, area, app),
         Screen::Summary => draw_summary(frame, area, app),
         Screen::Installing => draw_installing(frame, area, app),
@@ -338,16 +340,15 @@ fn draw_timezone_city(frame: &mut Frame, area: Rect, app: &App) {
     );
 }
 
-fn draw_snapshots(frame: &mut Frame, area: Rect, app: &App) {
-    let s = strings(app.lang);
-    let rect = centered_box(area, 46, 7);
-    let body = draw_shell(frame, rect, app.screen.title(app.lang));
+fn draw_two_choice(frame: &mut Frame, area: Rect, title: &str, a: &str, b: &str, cursor: usize, width: u16) {
+    let rect = centered_box(area, width, 7);
+    let body = draw_shell(frame, rect, title);
     let items = vec![
-        ListItem::new(format!(" {}", s.snap_on)),
-        ListItem::new(format!(" {}", s.snap_off)),
+        ListItem::new(format!(" {}", a)),
+        ListItem::new(format!(" {}", b)),
     ];
     let mut state = ListState::default();
-    state.select(Some(app.snap_cursor));
+    state.select(Some(cursor.min(1)));
     frame.render_stateful_widget(
         List::new(items)
             .style(theme::base())
@@ -355,6 +356,21 @@ fn draw_snapshots(frame: &mut Frame, area: Rect, app: &App) {
         body,
         &mut state,
     );
+}
+
+fn draw_snapshots(frame: &mut Frame, area: Rect, app: &App) {
+    let s = strings(app.lang);
+    draw_two_choice(frame, area, app.screen.title(app.lang), s.snap_on, s.snap_off, app.snap_cursor, 46);
+}
+
+fn draw_network(frame: &mut Frame, area: Rect, app: &App) {
+    let s = strings(app.lang);
+    draw_two_choice(frame, area, app.screen.title(app.lang), s.net_nm, s.net_iwd, app.net_cursor, 48);
+}
+
+fn draw_gaming(frame: &mut Frame, area: Rect, app: &App) {
+    let s = strings(app.lang);
+    draw_two_choice(frame, area, app.screen.title(app.lang), s.gaming_off, s.gaming_on, app.gaming_cursor, 48);
 }
 
 fn short_mirror_host(url: &str) -> String {
@@ -447,8 +463,17 @@ fn draw_summary(frame: &mut Frame, area: Rect, app: &App) {
                 s.off.to_string()
             },
         ),
+        (s.lbl_net, app.config.network_stack.label().to_string()),
+        (
+            s.lbl_gaming,
+            if app.config.gaming_preset {
+                s.on.to_string()
+            } else {
+                s.off.to_string()
+            },
+        ),
     ];
-    let rect = centered_box(area, 66, (rows.len() as u16) + 8);
+    let rect = centered_box(area, 68, (rows.len() as u16) + 8);
     let body = draw_shell(frame, rect, app.screen.title(app.lang));
     let parts = Layout::default()
         .direction(Direction::Vertical)

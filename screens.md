@@ -56,10 +56,18 @@ Note: plain Linux `fbcon` bitmap font (`latarcyrheb-sun16`) lacks braille and CJ
 
 ![Snapshots](docs/screenshots/13-snapshots.png)
 
+## Installer — Network Stack (low-RAM option)
+
+![Network](docs/screenshots/14-network.png)
+
+## Installer — Gaming Preset
+
+![Gaming](docs/screenshots/15-gaming.png)
+
 ## Installer — Download Mirror (ranked by speed)
 
-![Mirror](docs/screenshots/14-mirror.png)
+![Mirror](docs/screenshots/16-mirror.png)
 
 ## Installer — Summary
 
-![Summary](docs/screenshots/15-summary.png)
+![Summary](docs/screenshots/17-summary.png)

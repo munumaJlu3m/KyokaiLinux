@@ -134,6 +134,23 @@ pub struct GpuInfo {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NetworkStack {
+    NetworkManager,
+    SystemdNetworkdIwd,
+}
+
+impl NetworkStack {
+    pub const ALL: [NetworkStack; 2] = [Self::NetworkManager, Self::SystemdNetworkdIwd];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::NetworkManager => "NetworkManager",
+            Self::SystemdNetworkdIwd => "systemd-networkd + iwd (low RAM)",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GpuChoice {
     Amd,
     IntelModern,
@@ -258,6 +275,8 @@ pub struct InstallConfig {
     pub root_password: String,
     pub timezone: String,
     pub enable_snapper: bool,
+    pub network_stack: NetworkStack,
+    pub gaming_preset: bool,
     pub limine_timeout: u32,
     pub selected_mirror_url: Option<String>,
     pub selected_mirror_speed_bps: Option<u64>,
@@ -278,6 +297,8 @@ impl Default for InstallConfig {
             root_password: String::new(),
             timezone: "UTC".to_string(),
             enable_snapper: true,
+            network_stack: NetworkStack::NetworkManager,
+            gaming_preset: false,
             limine_timeout: 3,
             selected_mirror_url: None,
             selected_mirror_speed_bps: None,

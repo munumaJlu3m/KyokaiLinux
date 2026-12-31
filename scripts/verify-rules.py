@@ -11,7 +11,7 @@ MULTILINGUAL_ALLOW = {"README.md", "installer/src/i18n.rs"}
 CODE_EXTS = {
     ".rs", ".sh", ".py", ".toml", ".yml", ".yaml", ".conf", ".hook",
     ".service", ".timer", ".jsonc", ".json", ".in", ".x86_64",
-    ".js", ".css", ".html", ".desktop",
+    ".js", ".css", ".html", ".desktop", ".rules",
 }
 
 def has_disallowed_comment(path: pathlib.Path, text: str) -> list[tuple[int, str]]:

@@ -1,0 +1,15 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = linux
+Target = linux-zen
+Target = linux-lts
+Target = linux-cachyos
+Target = linux-kyokai-gaming
+
+[Action]
+Description = Checking free space on /boot before kernel transaction...
+When = PreTransaction
+Exec = /usr/local/bin/kyokai-ctl check-boot
+AbortOnFail
