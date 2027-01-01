@@ -3,7 +3,8 @@ use crate::i18n::{
     UiLang, desktop_cat_label, firmware_label, gpu_hint, gpu_vendor_label, install_phase_label,
     install_step_label, network_stack_label, strings, tz_city_label, tz_region_label,
 };
-use crate::mirror::format_speed;
+use crate::mirror::{format_latency};
+use kyokai_installer::format_speed;
 use crate::model::{GpuVendor, InstallTargetMode, KernelChoice, format_bytes};
 use crate::state::{App, Modal, Screen, TargetOption};
 use crate::theme;
@@ -140,7 +141,7 @@ fn draw_disk(frame: &mut Frame, area: Rect, app: &App) {
     let s = strings(app.lang);
     let rows = app.target_options.len().max(2) as u16;
     let extra = if !app.probe.windows_hosts.is_empty() { 2 } else { 0 };
-    let rect = centered_box(area, 62, rows + 6 + extra);
+    let rect = centered_box(area, 72, rows + 6 + extra);
     let body = draw_shell(frame, rect, app.screen.title(app.lang));
     let parts = Layout::default()
         .direction(Direction::Vertical)
@@ -174,8 +175,30 @@ fn draw_disk(frame: &mut Frame, area: Rect, app: &App) {
                         ))
                     }
                 }
-                TargetOption::UseCustomPartition { root_partition, .. } => {
-                    ListItem::new(format!(" {} — {}", s.disk_partition, root_partition))
+                TargetOption::UseCustomPartition {
+                    root_partition,
+                    part_size_bytes,
+                    part_fstype,
+                    part_label,
+                    format_efi,
+                    ..
+                } => {
+                    let mut meta = vec![format_bytes(*part_size_bytes)];
+                    if !part_fstype.is_empty() {
+                        meta.push(part_fstype.clone());
+                    }
+                    if !part_label.is_empty() {
+                        meta.push(part_label.clone());
+                    }
+                    if *format_efi {
+                        meta.push("format ESP".to_string());
+                    }
+                    ListItem::new(format!(
+                        " {} — {} ({})",
+                        s.disk_partition,
+                        root_partition,
+                        meta.join(", ")
+                    ))
                 }
                 TargetOption::LaunchCfdisk { disk } => ListItem::new(format!(
                     " {} — {} ({})",
@@ -325,13 +348,17 @@ fn draw_gpu(frame: &mut Frame, area: Rect, app: &App) {
 
 fn draw_env(frame: &mut Frame, area: Rect, app: &App) {
     let s = strings(app.lang);
-    let rect = centered_box(area, 56, 18);
+    let rect = centered_box(area, 60, 18);
     let body = draw_shell(frame, rect, app.screen.title(app.lang));
     let parts = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Min(3)])
         .split(body);
-    let head = format!(" {}: {}", s.env_selected, app.selected_envs.len());
+    let head = format!(
+        " {}: {}  (+base ~2 GiB)",
+        s.env_selected,
+        app.selected_envs.len()
+    );
     frame.render_widget(Paragraph::new(head).style(theme::muted()), parts[0]);
     let items: Vec<ListItem> = DESKTOPS
         .iter()
@@ -494,7 +521,7 @@ fn draw_mirror(frame: &mut Frame, area: Rect, app: &App) {
         items.push(ListItem::new(format!(
             " {} ({})",
             short_mirror_host(&m.url),
-            format_speed(m.speed_bps)
+            format_latency(m.latency_ms)
         )));
     }
     let rect = centered_box(area, 52, (items.len() as u16) + 5);
@@ -544,7 +571,15 @@ fn draw_summary(frame: &mut Frame, area: Rect, app: &App) {
         .collect();
     let plan = resolve_desktop_plan(&app.config.desktop_ids);
     let shared_summary = if app.config.desktop_ids.iter().any(|id| id != "minimal-tty") {
-        let mut items = vec![plan.terminal.to_string()];
+        let mut items: Vec<String> = Vec::new();
+        if plan.wayland_launcher.is_some() {
+            items.push(plan.wayland_terminal.to_string());
+        } else {
+            items.push(plan.terminal.to_string());
+        }
+        if plan.x11_launcher.is_some() && !items.iter().any(|x| x == plan.x11_terminal) {
+            items.push(plan.x11_terminal.to_string());
+        }
         if !plan.file_manager.is_empty() && !items.iter().any(|x| x == plan.file_manager) {
             items.push(plan.file_manager.to_string());
         }
@@ -554,16 +589,18 @@ fn draw_summary(frame: &mut Frame, area: Rect, app: &App) {
         if let Some(xl) = plan.x11_launcher {
             items.push(xl.to_string());
         }
-        items.push("gnome-keyring".to_string());
+        if plan.needs_shared_keyring {
+            items.push("gnome-keyring".to_string());
+        }
         items.join(", ")
     } else {
         "-".to_string()
     };
     let mirror_txt = match (
         &app.config.selected_mirror_url,
-        app.config.selected_mirror_speed_bps,
+        app.config.selected_mirror_latency_ms,
     ) {
-        (Some(url), Some(bps)) => format!("{} ({})", short_mirror_host(url), format_speed(bps)),
+        (Some(url), Some(ms)) => format!("{} ({})", short_mirror_host(url), format_latency(ms)),
         (Some(url), None) => short_mirror_host(url),
         _ => s.mirror_auto.to_string(),
     };
@@ -831,7 +868,8 @@ fn draw_done(frame: &mut Frame, area: Rect, app: &App) {
 
 fn draw_modal(frame: &mut Frame, root: Rect, lang: UiLang, modal: &Modal) {
     let s = strings(lang);
-    let rect = centered_box(root, 50, 8);
+    let is_fmt = matches!(modal, Modal::ConfirmFormatPartition { .. });
+    let rect = centered_box(root, if is_fmt { 60 } else { 50 }, if is_fmt { 10 } else { 8 });
     frame.render_widget(Clear, rect);
     let (title, body, foot) = match modal {
         Modal::ConfirmCancelInstall => (s.modal_cancel_title, s.modal_cancel_body.to_string(), s.yes_no),
@@ -841,6 +879,31 @@ fn draw_modal(frame: &mut Frame, root: Rect, lang: UiLang, modal: &Modal) {
             format!("{} ({} {})", s.modal_wipe_body, disk_path, format_bytes(*size_bytes)),
             s.yes_no,
         ),
+        Modal::ConfirmFormatPartition {
+            root_partition,
+            size_bytes,
+            fstype,
+            label,
+            efi_to_format,
+        } => {
+            let mut details = vec![format_bytes(*size_bytes)];
+            if !fstype.is_empty() {
+                details.push(fstype.clone());
+            }
+            if !label.is_empty() {
+                details.push(label.clone());
+            }
+            let mut text = format!(
+                "{} ({}: {})",
+                s.modal_format_body,
+                root_partition,
+                details.join(", ")
+            );
+            if let Some(esp) = efi_to_format {
+                text.push_str(&format!("\n{} {}", s.modal_format_esp_note, esp));
+            }
+            (s.modal_format_title, text, s.yes_no)
+        }
         Modal::ErrorBanner(msg) => (s.modal_error_title, msg.clone(), "Enter"),
         Modal::Notice(msg) => (s.modal_notice_title, msg.clone(), "Enter"),
     };

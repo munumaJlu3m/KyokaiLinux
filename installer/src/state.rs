@@ -76,7 +76,11 @@ pub enum TargetOption {
     UseCustomPartition {
         disk: DiskInfo,
         root_partition: String,
+        part_size_bytes: u64,
+        part_fstype: String,
+        part_label: String,
         efi_partition: Option<String>,
+        format_efi: bool,
     },
     LaunchCfdisk {
         disk: DiskInfo,
@@ -91,6 +95,13 @@ pub enum Modal {
     ConfirmCancelInstall,
     ConfirmQuitRollback,
     ConfirmWipe { disk_path: String, size_bytes: u64 },
+    ConfirmFormatPartition {
+        root_partition: String,
+        size_bytes: u64,
+        fstype: String,
+        label: String,
+        efi_to_format: Option<String>,
+    },
     ErrorBanner(String),
     Notice(String),
 }
@@ -253,15 +264,18 @@ impl App {
             self.mirror_options = vec![
                 RankedMirror {
                     url: "https://mirror.yandex.ru/archlinux/$repo/os/$arch".to_string(),
-                    speed_bps: 8_300_000,
+                    speed_bps: 0,
+                    latency_ms: 24,
                 },
                 RankedMirror {
                     url: "https://mirror.nl.leaseweb.net/archlinux/$repo/os/$arch".to_string(),
-                    speed_bps: 610_000,
+                    speed_bps: 0,
+                    latency_ms: 58,
                 },
                 RankedMirror {
                     url: "https://geo.mirror.pkgbuild.com/$repo/os/$arch".to_string(),
-                    speed_bps: 420_000,
+                    speed_bps: 0,
+                    latency_ms: 112,
                 },
             ];
             return;
@@ -339,6 +353,37 @@ impl App {
                 self.modal = Some(Modal::ConfirmWipe {
                     disk_path: disk.path,
                     size_bytes: disk.size_bytes,
+                });
+                Ok(())
+            }
+            TargetOption::UseCustomPartition {
+                disk,
+                root_partition,
+                part_size_bytes,
+                part_fstype,
+                part_label,
+                efi_partition,
+                format_efi,
+            } => {
+                let target = InstallTargetMode::CustomPartitioned {
+                    disk_path: disk.path.clone(),
+                    root_partition: root_partition.clone(),
+                    efi_partition: efi_partition.clone(),
+                    format_efi,
+                    windows_esp: disk.windows.as_ref().and_then(|w| w.esp_partition.clone()),
+                    windows_disk: disk.windows.as_ref().map(|w| w.disk_path.clone()),
+                };
+                if efi_partition.is_none() {
+                    return Err(s.err_no_esp.to_string());
+                }
+                validate_target(&target)?;
+                self.config.target = Some(target);
+                self.modal = Some(Modal::ConfirmFormatPartition {
+                    root_partition,
+                    size_bytes: part_size_bytes,
+                    fstype: part_fstype,
+                    label: part_label,
+                    efi_to_format: if format_efi { efi_partition } else { None },
                 });
                 Ok(())
             }
@@ -517,6 +562,7 @@ impl App {
         match self.screen {
             Screen::Language => {
                 self.lang = UiLang::ALL[self.lang_cursor];
+                self.config.lang_code = self.lang.code().to_string();
                 self.screen = Screen::Disk;
             }
             Screen::Disk => {
@@ -581,10 +627,7 @@ impl App {
             }
             Screen::Username => {
                 let u = self.config.username.trim().to_string();
-                let reserved = matches!(
-                    u.as_str(),
-                    "root" | "greeter" | "nobody" | "bin" | "daemon" | "http" | "ftp" | "mail"
-                ) || u.starts_with("systemd-");
+                let reserved = is_reserved_username(&u);
                 if u.is_empty()
                     || u.starts_with('-')
                     || reserved
@@ -652,14 +695,14 @@ impl App {
                 if self.mirror_cursor == 0 {
                     if let Some(first) = self.mirror_options.first() {
                         self.config.selected_mirror_url = Some(first.url.clone());
-                        self.config.selected_mirror_speed_bps = Some(first.speed_bps);
+                        self.config.selected_mirror_latency_ms = Some(first.latency_ms);
                     } else {
                         self.config.selected_mirror_url = None;
-                        self.config.selected_mirror_speed_bps = None;
+                        self.config.selected_mirror_latency_ms = None;
                     }
                 } else if let Some(m) = self.mirror_options.get(self.mirror_cursor - 1) {
                     self.config.selected_mirror_url = Some(m.url.clone());
-                    self.config.selected_mirror_speed_bps = Some(m.speed_bps);
+                    self.config.selected_mirror_latency_ms = Some(m.latency_ms);
                 }
                 self.summary_cursor = 0;
                 self.screen = Screen::Summary;
@@ -723,22 +766,49 @@ pub fn build_target_options(probe: &SystemProbe) -> Vec<TargetOption> {
             .windows
             .as_ref()
             .and_then(|w| w.esp_partition.clone());
-        let existing_esp = disk
+        let formatted_esp = disk
             .partitions
             .iter()
-            .find(|p| p.is_esp && win_esp.as_deref() != Some(&p.path) && p.size_bytes >= 256 * 1024 * 1024)
+            .find(|p| {
+                p.is_esp
+                    && win_esp.as_deref() != Some(&p.path)
+                    && p.size_bytes >= 256 * 1024 * 1024
+                    && p.fstype == "vfat"
+            })
             .map(|p| p.path.clone());
+        let unformatted_esp = if formatted_esp.is_none() {
+            disk.partitions
+                .iter()
+                .find(|p| {
+                    p.is_esp
+                        && win_esp.as_deref() != Some(&p.path)
+                        && p.size_bytes >= 256 * 1024 * 1024
+                        && p.fstype.is_empty()
+                })
+                .map(|p| p.path.clone())
+        } else {
+            None
+        };
+        let (existing_esp, format_efi) = match (formatted_esp, unformatted_esp) {
+            (Some(p), _) => (Some(p), false),
+            (None, Some(p)) => (Some(p), true),
+            (None, None) => (None, false),
+        };
         for p in &disk.partitions {
             let safe_linux = !p.is_esp
                 && !p.is_windows
                 && !p.is_windows_recovery
-                && p.fstype != "ntfs"
-                && p.fstype != "vfat";
+                && p.mountpoint.trim().is_empty()
+                && !matches!(p.fstype.as_str(), "ntfs" | "vfat" | "exfat");
             if safe_linux && p.size_bytes >= MIN_ROOT_BYTES {
                 opts.push(TargetOption::UseCustomPartition {
                     disk: disk.clone(),
                     root_partition: p.path.clone(),
+                    part_size_bytes: p.size_bytes,
+                    part_fstype: p.fstype.clone(),
+                    part_label: p.label.clone(),
                     efi_partition: existing_esp.clone(),
+                    format_efi,
                 });
             }
         }
@@ -779,14 +849,68 @@ pub fn option_to_target(opt: &TargetOption) -> Option<InstallTargetMode> {
             disk,
             root_partition,
             efi_partition,
+            format_efi,
+            ..
         } => Some(InstallTargetMode::CustomPartitioned {
             disk_path: disk.path.clone(),
             root_partition: root_partition.clone(),
             efi_partition: efi_partition.clone(),
-            format_efi: false,
+            format_efi: *format_efi,
             windows_esp: disk.windows.as_ref().and_then(|w| w.esp_partition.clone()),
             windows_disk: disk.windows.as_ref().map(|w| w.disk_path.clone()),
         }),
         TargetOption::LaunchCfdisk { .. } => None,
     }
+}
+
+pub fn is_reserved_username(u: &str) -> bool {
+    u.starts_with("systemd-")
+        || u.starts_with('_')
+        || matches!(
+            u,
+            "root"
+                | "bin"
+                | "daemon"
+                | "mail"
+                | "ftp"
+                | "http"
+                | "nobody"
+                | "dbus"
+                | "polkitd"
+                | "alpm"
+                | "greeter"
+                | "sddm"
+                | "gdm"
+                | "lightdm"
+                | "ly"
+                | "cosmic-greeter"
+                | "games"
+                | "audio"
+                | "video"
+                | "input"
+                | "storage"
+                | "network"
+                | "wheel"
+                | "users"
+                | "lp"
+                | "uucp"
+                | "adm"
+                | "sys"
+                | "mem"
+                | "kmem"
+                | "disk"
+                | "tty"
+                | "utmp"
+                | "kvm"
+                | "render"
+                | "tss"
+                | "uuidd"
+                | "git"
+                | "avahi"
+                | "colord"
+                | "geoclue"
+                | "rtkit"
+                | "pipewire"
+                | "dnsmasq"
+        )
 }

@@ -4,6 +4,8 @@ use std::path::Path;
 
 pub const BTRFS_OPTS: &str = "noatime,compress=zstd:3,space_cache=v2";
 pub const MAX_LIMINE_SNAPSHOTS: usize = 2;
+pub const NFT_STORAGE_RULE: &str =
+    "ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } tcp dport 8090 accept";
 
 pub const KYOKAI_ALIASES: &[(&str, &str)] = &[
     ("kyokai-update", "update"),
@@ -77,6 +79,7 @@ pub struct KernelBootEntry {
 pub struct RankedMirror {
     pub url: String,
     pub speed_bps: u64,
+    pub latency_ms: u64,
 }
 
 pub fn is_root() -> bool {
@@ -102,6 +105,28 @@ pub fn format_speed(bps: u64) -> String {
     } else {
         format!("{} B/s", bps)
     }
+}
+
+pub fn format_latency(ms: u64) -> String {
+    if ms == 0 {
+        "<1 ms".to_string()
+    } else {
+        format!("{} ms", ms)
+    }
+}
+
+pub fn parse_curl_ping_ms(output: &str) -> Option<u64> {
+    let mut parts = output.split_whitespace();
+    let code = parts.next()?;
+    let ttfb_str = parts.next()?;
+    if code != "200" && code != "206" {
+        return None;
+    }
+    let secs = ttfb_str.parse::<f64>().ok()?;
+    if secs <= 0.0 {
+        return None;
+    }
+    Some((secs * 1000.0).round().max(1.0) as u64)
 }
 
 pub fn parse_curl_speed(output: &str) -> Option<u64> {
@@ -276,4 +301,52 @@ pub fn render_limine_conf(
         ));
     }
     out
+}
+
+pub fn patch_nftables_storage_rule(raw: &str, enable: bool) -> Option<String> {
+    let has_rule = raw.contains("tcp dport 8090 accept");
+    if !enable {
+        if !has_rule {
+            return None;
+        }
+        let filtered: Vec<&str> = raw
+            .lines()
+            .filter(|l| !l.contains("tcp dport 8090 accept"))
+            .collect();
+        return Some(filtered.join("\n") + "\n");
+    }
+    if has_rule {
+        return None;
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut in_input = false;
+    let mut depth = 0i32;
+    let mut inserted = false;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if !in_input && trimmed.starts_with("chain input") && trimmed.contains('{') {
+            in_input = true;
+            depth = 1;
+            lines.push(line.to_string());
+            continue;
+        }
+        if in_input && !inserted {
+            let opens = line.chars().filter(|c| *c == '{').count() as i32;
+            let closes = line.chars().filter(|c| *c == '}').count() as i32;
+            if depth + opens - closes <= 0 && closes > 0 {
+                lines.push(format!("        {}", NFT_STORAGE_RULE));
+                inserted = true;
+                in_input = false;
+                depth = 0;
+            } else {
+                depth += opens - closes;
+            }
+        }
+        lines.push(line.to_string());
+    }
+    if inserted {
+        Some(lines.join("\n") + "\n")
+    } else {
+        None
+    }
 }

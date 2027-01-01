@@ -318,7 +318,10 @@ pub struct InstallConfig {
     pub enable_storage: bool,
     pub limine_timeout: u32,
     pub selected_mirror_url: Option<String>,
-    pub selected_mirror_speed_bps: Option<u64>,
+    #[serde(default)]
+    pub selected_mirror_latency_ms: Option<u64>,
+    #[serde(default)]
+    pub lang_code: String,
 }
 
 impl Default for InstallConfig {
@@ -342,7 +345,8 @@ impl Default for InstallConfig {
             enable_storage: false,
             limine_timeout: 2,
             selected_mirror_url: None,
-            selected_mirror_speed_bps: None,
+            selected_mirror_latency_ms: None,
+            lang_code: "en".to_string(),
         }
     }
 }

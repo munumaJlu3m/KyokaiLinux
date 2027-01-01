@@ -1,5 +1,5 @@
 pkgname=kyokai-core
-pkgver=1.1.4
+pkgver=1.1.5
 pkgrel=1
 pkgdesc="KyokaiLinux control utilities, hooks, firewall, tuning, and maintenance timers"
 arch=('x86_64')
@@ -53,7 +53,7 @@ package() {
     install -Dm644 "$root/system/initcpio/install/btrfs-ro-overlay" "$pkgdir/etc/initcpio/install/btrfs-ro-overlay"
     install -Dm644 "$root/system/initcpio/hooks/btrfs-ro-overlay" "$pkgdir/etc/initcpio/hooks/btrfs-ro-overlay"
     install -Dm644 "$root/system/pacman.d/hooks/80-kyokai-bootspace.hook" "$pkgdir/etc/pacman.d/hooks/80-kyokai-bootspace.hook"
-    install -Dm644 "$root/system/pacman.d/hooks/90-kyokai-limine.hook" "$pkgdir/etc/pacman.d/hooks/90-kyokai-limine.hook"
+    install -Dm644 "$root/system/pacman.d/hooks/99-kyokai-limine.hook" "$pkgdir/etc/pacman.d/hooks/99-kyokai-limine.hook"
     install -Dm644 "$root/system/pacman.d/hooks/95-kyokai-paccache.hook" "$pkgdir/etc/pacman.d/hooks/95-kyokai-paccache.hook"
     install -Dm644 "$root/system/pacman.d/hooks/96-kyokai-os-release.hook" "$pkgdir/etc/pacman.d/hooks/96-kyokai-os-release.hook"
     install -Dm644 "$root/system/sysctl.d/99-kyokai.conf" "$pkgdir/etc/sysctl.d/99-kyokai.conf"

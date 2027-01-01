@@ -3,7 +3,7 @@ const DOCS = {
     navLabel: "Разделы",
     title: "KyokaiLinux",
     lead: "Минималистичная сборка на базе Arch Linux с Btrfs (zstd:3), Limine и чистым консольным установщиком.",
-    meta: "Версия 1.1.4 · x86_64 · ISO ~678 МиБ · BIOS и UEFI",
+    meta: "Версия 1.1.5 · x86_64 · ISO ~678 МиБ · BIOS и UEFI",
     copy: "Копировать",
     copied: "Скопировано",
     sections: [
@@ -12,14 +12,14 @@ const DOCS = {
         title: "Что внутри",
         paragraphs: [
           "Это Arch Linux без лишних обёрток. На диске создаются подтома Btrfs @, @home, @log, @pkg и (по желанию) @snapshots со сжатием zstd:3. Раздел ESP занимает 1024 МиБ, чтобы спокойно помещались два ядра и initramfs.",
-          "Система ставится с локалью en_US.UTF-8 и шрифтом wqy-microhei. Установщик переведён на русский, английский, японский, испанский и китайский, включая регионы и города часовых поясов без дублирования на английском."
+          "Локаль и раскладка (для RU — us,ru по Alt+Shift) подставляются по языку установщика; шрифт wqy-microhei ставится только для JA/ZH. Прошивки linux-firmware делятся по производителю видеокарты, а зеркала ранжируются по реальному HTTP-пингу (мс)."
         ],
         bullets: [
           "Загрузчик Limine (таймаут 2 сек) с пунктами для снэпшотов и аварийной консолью в RAM (break=premount).",
           "Ядра на выбор: linux, linux-zen, linux-lts или linux-cachyos, плюс опциональное запасное linux-lts.",
-          "Изолированная установка сразу нескольких окружений из 34 вариантов (DE и WM) без дублей терминалов, файловых менеджеров и лаунчеров. Включается один display manager.",
-          "Общие куки и логины браузеров между KDE Plasma, Hyprland и labwc через gnome-keyring (KWallet Secrets API отключён).",
-          "Пресет «Игры» ставит lib32-драйверы, игровые утилиты и сразу Steam.",
+          "Изолированная установка сразу нескольких окружений из 34 вариантов (DE и WM) в детерминированном порядке. Для Hyprland/labwc/sway/niri/i3 ставятся лёгкие утилиты, а при выборе только KDE Plasma KWallet не отключается.",
+          "Общие куки и логины браузеров между окружениями через gnome-keyring (если выбрано больше одного окружения или WM без KDE).",
+          "Пресет «Игры» ставит подходящие lib32-драйверы (включая lib32-vulkan-swrast в ВМ и lib32-vulkan-nouveau), игровые утилиты и сразу Steam.",
           "Адаптивный белый fastfetch (small, medium, large) с жирным hostname@username и OS Age без :: и разделителей. Работает через .bashrc; ~/.config/fastfetch/config.jsonc имеет приоритет.",
           "Хук 96-kyokai-os-release.hook восстанавливает /usr/lib/os-release после обновлений пакета filesystem."
         ]
@@ -89,13 +89,13 @@ const DOCS = {
         id: "storage",
         title: "Локальное хранилище kyokai-storage",
         paragraphs: [
-          "Встроенное веб-хранилище для домашней сети. Файлы лежат в /srv/kyokai-storage (симлинк ~/Storage), интерфейс работает на порту 8090 и открыт в nftables только для частных подсетей (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16)."
+          "Встроенное веб-хранилище для домашней сети. Файлы лежат в /srv/kyokai-storage (симлинк ~/Storage), интерфейс работает на порту 8090 и открыт в nftables только для частных подсетей (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16). Доступ защищён токеном (kyokai-storage token, HttpOnly cookie и CSRF-проверкой Origin)."
         ],
         bullets: [
           "При первом запуске на пустом каталоге создаются папки Photos, Videos, Notes и Docs. Внутри папок доступны вкладки фильтрации по категориям.",
           "Фото и видео отображаются в masonry-галерее без рамок и подписей. Дата, размер, скачивание, переименование, перенос и удаление открываются по клику.",
           "Вставка из буфера обмена (Ctrl+V): изображения, файлы и обычный текст сразу загружаются в текущую папку.",
-          "Текстовые файлы редактируются прямо в браузере (Ctrl+S), видео поддерживает перемотку (HTTP Range), скачивание отдаётся с Content-Disposition: attachment."
+          "Текстовые файлы редактируются прямо в браузере (Ctrl+S), видео поддерживает перемотку (HTTP Range), скачивание защищено sandbox CSP (SVG/HTML отдаются как вложения)."
         ],
         codeBlocks: [
           {
@@ -110,8 +110,8 @@ const DOCS = {
         table: {
           headers: ["Команда", "Что делает"],
           rows: [
-            ["kyokai-storage [status]", "Статус хранилища, путь ~/Storage, число файлов и LAN URL."],
-            ["kyokai-storage pack [file.tar.zst]", "Упаковать хранилище в один архив tar.zst для переноса."],
+            ["kyokai-storage [status|token]", "Статус хранилища, LAN URL с ?token= или вывод токена доступа."],
+            ["kyokai-storage pack [file.tar.zst]", "Упаковать хранилище в один архив tar.zst (вне папки хранилища)."],
             ["sudo kyokai-storage unpack <file>", "Проверить и распаковать архив в хранилище на другом ПК."],
             ["sudo kyokai-storage enable|disable", "Включить или выключить сервис и правило nftables (:8090)."],
             ["kyokai-screenshot [region]", "Скриншот экрана или области в буфер обмена."],
@@ -120,8 +120,8 @@ const DOCS = {
             ["sudo kyokai-clean [--deep]", "Чистка кэша, логов, старой корзины/миниатюр, flatpak и сирот."],
             ["sudo kyokai-rollback <num>", "Откат на снэпшот Snapper (старый @ сохраняется как @.broken)."],
             ["sudo kyokai-boot-repair", "Очистка дубликатов UEFI, создание записи и пересборка limine.conf."],
-            ["sudo kyokai-mirrors", "Тест скорости зеркал Arch и выбор топ-5."],
-            ["sudo kyokai-update", "Обновление конфигов с GitHub с сохранением локальных правок (.kyokainew)."],
+            ["sudo kyokai-mirrors", "Проверка пинга зеркал Arch (мс) и выбор топ-5."],
+            ["sudo kyokai-update [--check]", "Обновление kyokai-ctl и конфигов из GitHub Releases с проверкой SHA-256 (локальные правки сохраняются, новые пишутся в .kyokainew)."],
             ["kyokai-fastfetch", "Запуск fastfetch (пользовательский конфиг или адаптивный логотип)."]
           ]
         }
@@ -148,8 +148,9 @@ const DOCS = {
         id: "limits",
         title: "Ограничения",
         bullets: [
-          "match_snapshot_kernel подбирает ядро для снэпшота по семейству (cachyos, lts, zen, arch), а не по точной версии.",
-          "kyokai-update скачивает файлы с ветки main по HTTPS без проверки подписи.",
+          "match_snapshot_kernel подбирает ядро для снэпшота по семейству (cachyos, lts, zen, arch), а не по точной версии. При откате kyokai-rollback предупреждает, если /boot и модули снэпшота расходятся.",
+          "В nftables цепочка forward имеет policy drop с правилом ct state { established, related } accept — для Docker, Podman, libvirt, Waydroid, SSH, mDNS и KDE Connect добавляйте явные правила в /etc/nftables.conf.",
+          "kyokai-update проверяет SHA-256 по манифесту из GitHub Releases (HTTPS, пока без GPG-подписи) и сохраняет локально изменённые файлы.",
           "Репозиторий [kyokai] (out/repo/**) пока публикуется только как артефакт GitHub Actions."
         ]
       }
@@ -159,7 +160,7 @@ const DOCS = {
     navLabel: "Sections",
     title: "KyokaiLinux",
     lead: "Minimal Arch Linux setup with Btrfs (zstd:3), Limine, and a clean console installer.",
-    meta: "Version 1.1.4 · x86_64 · ISO ~678 MiB · BIOS and UEFI",
+    meta: "Version 1.1.5 · x86_64 · ISO ~678 MiB · BIOS and UEFI",
     copy: "Copy",
     copied: "Copied",
     sections: [
@@ -168,14 +169,14 @@ const DOCS = {
         title: "Overview",
         paragraphs: [
           "KyokaiLinux is Arch Linux with sane defaults baked in. It creates Btrfs subvolumes @, @home, @log, @pkg, and optional @snapshots with zstd:3 compression, plus a 1024 MiB EFI partition so two kernels fit comfortably.",
-          "The installed system uses en_US.UTF-8 with wqy-microhei included. The installer supports English, Russian, Japanese, Spanish, and Chinese with localized timezone regions and city names."
+          "Locale and keyboard layout (us,ru Alt+Shift for RU) follow the installer language; wqy-microhei is installed only for JA/ZH. linux-firmware is split by GPU vendor, and mirrors are ranked by real HTTP TTFB ping (ms)."
         ],
         bullets: [
           "Limine bootloader (2s timeout) with snapshot entries and an in-RAM rescue shell (break=premount).",
           "Kernels: linux, linux-zen, linux-lts, or linux-cachyos, with optional backup linux-lts.",
-          "Isolated multi-DE/WM installation across 34 choices without duplicate terminals, file managers, or launchers. Only one display manager is enabled.",
-          "Shared browser cookies and logins across KDE Plasma, Hyprland, and labwc via gnome-keyring (KWallet Secrets API disabled).",
-          "The gaming preset installs lib32 GPU drivers, gaming tools, and Steam.",
+          "Deterministic multi-DE/WM installation across 34 choices. Minimal WMs get lightweight tools while pure KDE Plasma keeps KWallet and native theming.",
+          "Shared browser cookies and logins via gnome-keyring when mixing environments or using minimal WMs.",
+          "The gaming preset installs matching lib32 GPU drivers (including lib32-vulkan-swrast on VMs and lib32-vulkan-nouveau), gaming tools, and Steam.",
           "Adaptive white fastfetch (small, medium, large) with bold hostname@username and OS Age, no :: or separator lines. Loaded from /etc/profile.d/ and ~/.bashrc; ~/.config/fastfetch/config.jsonc takes priority.",
           "96-kyokai-os-release.hook restores /usr/lib/os-release after filesystem package upgrades."
         ]
@@ -242,13 +243,13 @@ const DOCS = {
         id: "storage",
         title: "Local Wi-Fi storage (kyokai-storage)",
         paragraphs: [
-          "Optional built-in LAN web share for photos, videos, notes, and files. Data lives in /srv/kyokai-storage (symlinked at ~/Storage) on port 8090, allowed in nftables only for private subnets (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16)."
+          "Optional built-in LAN web share for photos, videos, notes, and files. Data lives in /srv/kyokai-storage (symlinked at ~/Storage) on port 8090, allowed in nftables only for private subnets (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) and protected by token authentication (kyokai-storage token, HttpOnly cookie, and CSRF Origin check)."
         ],
         bullets: [
           "On first start with an empty folder, Photos, Videos, Notes, and Docs are created automatically. Inside folders, filter tabs sort by category.",
           "Borderless Pinterest-style masonry gallery for photos and videos. Filename, date, size, Download, Rename, Move, and Delete appear on click.",
           "Clipboard paste (Ctrl+V) uploads images, files, or quick text notes directly into the current folder.",
-          "Inline text editor (Ctrl+S), HTTP Range video seeking, and attachment downloads via ?dl=1."
+          "Inline text editor (Ctrl+S), HTTP Range video seeking, and sandboxed downloads (SVG/HTML forced as attachment)."
         ],
         codeBlocks: [
           {
@@ -263,8 +264,8 @@ const DOCS = {
         table: {
           headers: ["Command", "Purpose"],
           rows: [
-            ["kyokai-storage [status]", "Show service state, ~/Storage path, file count, and LAN URL."],
-            ["kyokai-storage pack [file.tar.zst]", "Archive storage into a portable tar.zst file."],
+            ["kyokai-storage [status|token]", "Show service state, LAN URL with ?token=, or print access token."],
+            ["kyokai-storage pack [file.tar.zst]", "Archive storage into a portable tar.zst file (outside storage dir)."],
             ["sudo kyokai-storage unpack <file>", "Validate and extract an archive into storage on another PC."],
             ["sudo kyokai-storage enable|disable", "Toggle service and LAN nftables rule (:8090)."],
             ["kyokai-screenshot [region]", "Capture full screen or area to clipboard."],
@@ -273,8 +274,8 @@ const DOCS = {
             ["sudo kyokai-clean [--deep]", "Clean caches, journal, old Trash/thumbnails, flatpaks, orphans."],
             ["sudo kyokai-rollback <num>", "Promote Snapper snapshot #num to @."],
             ["sudo kyokai-boot-repair", "Clean duplicate UEFI entries, recreate entry, rebuild limine.conf."],
-            ["sudo kyokai-mirrors", "Benchmark Arch mirrors and keep the top 5."],
-            ["sudo kyokai-update", "Pull configs from GitHub main; keeps local edits as .kyokainew."],
+            ["sudo kyokai-mirrors", "Ping Arch mirrors (ms) and keep the top 5."],
+            ["sudo kyokai-update [--check]", "Update kyokai-ctl and configs from GitHub Releases (SHA-256 verified, preserves local edits as .kyokainew)."],
             ["kyokai-fastfetch", "Run fastfetch with user config or adaptive logo."]
           ]
         }
@@ -301,8 +302,9 @@ const DOCS = {
         id: "limits",
         title: "Known limits",
         bullets: [
-          "match_snapshot_kernel matches by kernel family rather than exact version string.",
-          "kyokai-update fetches raw files over HTTPS from main without signature verification.",
+          "match_snapshot_kernel matches by kernel family rather than exact version string. kyokai-rollback warns when snapshot modules diverge from /boot.",
+          "nftables chain forward uses policy drop with ct state { established, related } accept; add explicit rules in /etc/nftables.conf for Docker, Podman, libvirt, Waydroid, SSH, mDNS, or KDE Connect.",
+          "kyokai-update verifies SHA-256 checksums from GitHub Releases over HTTPS (no GPG signature yet) and preserves locally modified files.",
           "The [kyokai] pacman repo (out/repo/**) is currently published only as a GitHub Actions artifact."
         ]
       }
@@ -312,7 +314,7 @@ const DOCS = {
     navLabel: "目次",
     title: "KyokaiLinux",
     lead: "Btrfs (zstd:3)・Limine・シンプルなコンソールインストーラーを備えた軽量 Arch Linux 構成。",
-    meta: "1.1.4 · x86_64 · ISO ~678 MiB · BIOS / UEFI",
+    meta: "1.1.5 · x86_64 · ISO ~678 MiB · BIOS / UEFI",
     copy: "コピー",
     copied: "完了",
     sections: [
@@ -333,7 +335,7 @@ const DOCS = {
     navLabel: "Secciones",
     title: "KyokaiLinux",
     lead: "Configuración ligera de Arch Linux con Btrfs (zstd:3), Limine e instalador en consola.",
-    meta: "1.1.4 · x86_64 · ISO ~678 MiB · BIOS / UEFI",
+    meta: "1.1.5 · x86_64 · ISO ~678 MiB · BIOS / UEFI",
     copy: "Copiar",
     copied: "Listo",
     sections: [
@@ -354,7 +356,7 @@ const DOCS = {
     navLabel: "目录",
     title: "KyokaiLinux",
     lead: "基于 Arch Linux 的轻量配置，使用 Btrfs (zstd:3)、Limine 和简洁控制台安装器。",
-    meta: "1.1.4 · x86_64 · ISO ~678 MiB · BIOS / UEFI",
+    meta: "1.1.5 · x86_64 · ISO ~678 MiB · BIOS / UEFI",
     copy: "复制",
     copied: "已复制",
     sections: [

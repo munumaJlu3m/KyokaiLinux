@@ -1,7 +1,8 @@
 use crate::catalog::{
-    DESKTOPS, base_packages, find_desktop, gaming_packages, gpu_packages,
+    DESKTOPS, base_packages, find_desktop, firmware_packages, gaming_packages, gpu_packages,
     resolve_desktop_plan, resolve_desktop_selection, resolve_gpu_packages,
 };
+use crate::desktop_cfg::*;
 use crate::disk::{BTRFS_OPTS, PreparedStorage, RollbackStack, partition_path_for_number, validate_target};
 use crate::i18n::{UiLang, strings};
 use crate::install::{
@@ -9,7 +10,8 @@ use crate::install::{
     generate_limine_conf, generate_os_release,
 };
 use crate::mirror::{
-    RankedMirror, extract_mirrors_from_mirrorlist, format_speed, parse_curl_speed, render_mirrorlist,
+    RankedMirror, extract_mirrors_from_mirrorlist, format_latency, parse_curl_ping_ms,
+    render_mirrorlist,
 };
 use crate::model::{
     FirmwareMode, GpuChoice, InstallConfig, InstallTargetMode, KernelChoice, NetworkStack, OS_NAME,
@@ -98,27 +100,49 @@ fn detects_windows_dualboot_without_touching_esp() {
 #[test]
 fn multi_environment_selection_deduplicates_and_picks_one_dm() {
     let ids = vec!["hyprland".to_string(), "plasma".to_string(), "sway".to_string()];
+    let ids_rev = vec!["sway".to_string(), "plasma".to_string(), "hyprland".to_string()];
     let (pkgs, dm, greetd_cmd) = resolve_desktop_selection(&ids);
+    let plan_rev = resolve_desktop_plan(&ids_rev);
+    assert_eq!(pkgs, plan_rev.packages);
+    assert_eq!(dm, plan_rev.display_manager);
+    assert_eq!(greetd_cmd, plan_rev.greetd_cmd);
+    let plan_combo = resolve_desktop_plan(&ids);
     assert!(pkgs.contains(&"hyprland"));
     assert!(pkgs.contains(&"plasma-meta"));
     assert!(pkgs.contains(&"sway"));
     assert!(pkgs.contains(&"dolphin"));
     assert!(pkgs.contains(&"konsole"));
     assert!(pkgs.contains(&"fuzzel"));
+    assert!(pkgs.contains(&"foot"));
+    assert!(pkgs.contains(&"pcmanfm"));
+    assert!(pkgs.contains(&"qt5-wayland"));
+    assert!(pkgs.contains(&"qt6-wayland"));
+    assert_eq!(plan_combo.wayland_terminal, "foot");
+    assert_eq!(plan_combo.wayland_fm, "pcmanfm");
+    assert!(plan_combo.has_full_de);
+    assert!(plan_combo.has_minimal_wm);
+    assert!(!plan_combo.has_kde_only);
+    assert!(plan_combo.needs_shared_keyring);
     assert!(!pkgs.contains(&"kitty"));
     assert!(!pkgs.contains(&"wofi"));
-    assert!(!pkgs.contains(&"foot"));
-    assert!(!pkgs.contains(&"pcmanfm"));
     assert!(!pkgs.contains(&"greetd"));
     assert_eq!(pkgs.iter().filter(|p| **p == "waybar").count(), 1);
     assert_eq!(dm, Some("sddm"));
     assert_eq!(greetd_cmd, Some("Hyprland"));
 
+    let kde_only = resolve_desktop_plan(&["plasma".to_string()]);
+    assert!(kde_only.has_kde_only);
+    assert!(!kde_only.needs_shared_keyring);
+    assert!(kde_only.needs_qt_wayland);
+
     let wm_only = resolve_desktop_plan(&["hyprland".to_string(), "labwc".to_string()]);
-    assert_eq!(wm_only.terminal, "foot");
-    assert_eq!(wm_only.file_manager, "pcmanfm");
+    assert_eq!(wm_only.wayland_terminal, "foot");
+    assert_eq!(wm_only.wayland_fm, "pcmanfm");
     assert_eq!(wm_only.wayland_launcher, Some("fuzzel"));
     assert_eq!(wm_only.display_manager, Some("greetd"));
+    assert!(!wm_only.needs_qt_wayland);
+    assert!(!wm_only.packages.contains(&"qt5-wayland"));
+    assert!(!wm_only.packages.contains(&"qt6-wayland"));
     assert!(wm_only.packages.contains(&"polkit-gnome"));
     assert!(wm_only.packages.contains(&"mako"));
     assert!(wm_only.packages.contains(&"swaybg"));
@@ -127,8 +151,13 @@ fn multi_environment_selection_deduplicates_and_picks_one_dm() {
     assert!(!wm_only.packages.contains(&"alacritty"));
 
     let mixed = resolve_desktop_plan(&["labwc".to_string(), "i3".to_string()]);
-    assert_eq!(mixed.terminal, "alacritty");
-    assert!(!mixed.packages.contains(&"foot"));
+    let mixed_rev = resolve_desktop_plan(&["i3".to_string(), "labwc".to_string()]);
+    assert_eq!(mixed.packages, mixed_rev.packages);
+    assert_eq!(mixed.wayland_terminal, "foot");
+    assert_eq!(mixed.x11_terminal, "alacritty");
+    assert!(mixed.packages.contains(&"foot"));
+    assert!(mixed.packages.contains(&"alacritty"));
+    assert!(mixed.packages.contains(&"xorg-setxkbmap"));
     assert_eq!(mixed.x11_launcher, Some("rofi"));
     assert_eq!(mixed.wayland_launcher, Some("fuzzel"));
 }
@@ -213,12 +242,14 @@ fn mirror_parser_and_renderer_work() {
     let raw = "Server = https://mirror.yandex.ru/archlinux/$repo/os/$arch\nServer = https://geo.mirror.pkgbuild.com/$repo/os/$arch\n";
     let list = extract_mirrors_from_mirrorlist(raw);
     assert_eq!(list.len(), 2);
-    assert_eq!(parse_curl_speed("206 8300617.0"), Some(8300617));
-    assert_eq!(parse_curl_speed("404 123.0"), None);
-    assert_eq!(format_speed(8_388_608), "8.0 MB/s");
+    assert_eq!(parse_curl_ping_ms("200 0.042"), Some(42));
+    assert_eq!(parse_curl_ping_ms("404 0.015"), None);
+    assert_eq!(format_latency(42), "42 ms");
+    assert_eq!(kyokai_installer::format_speed(8_388_608), "8.0 MB/s");
     let out = render_mirrorlist(&[RankedMirror {
         url: list[0].clone(),
-        speed_bps: 8_300_617,
+        speed_bps: 0,
+        latency_ms: 42,
     }]);
     assert!(out.starts_with("Server = https://mirror.yandex.ru"));
 }
@@ -250,6 +281,14 @@ fn cachyos_kernel_and_timezone_split_work() {
     assert!(
         gaming_packages(GpuChoice::NvidiaOpen, KernelChoice::Linux)
             .contains(&"steam")
+    );
+    assert!(
+        gaming_packages(GpuChoice::QemuVirtio, KernelChoice::Linux)
+            .contains(&"lib32-vulkan-swrast")
+    );
+    assert!(
+        gaming_packages(GpuChoice::NvidiaNouveau, KernelChoice::Linux)
+            .contains(&"lib32-vulkan-nouveau")
     );
     assert!(crate::install::generate_pacman_conf(true, true).contains("[cachyos]"));
     assert!(crate::install::generate_pacman_conf(false, true).contains("[multilib]"));
@@ -326,20 +365,32 @@ fn desktop_catalog_branding_and_languages_are_valid() {
     assert!(base.contains(&"libsecret"));
     assert!(base.contains(&"xdg-user-dirs"));
     assert!(base.contains(&"xdg-desktop-portal-gtk"));
-    assert!(base.contains(&"qt5-wayland"));
-    assert!(base.contains(&"qt6-wayland"));
+    assert!(base.contains(&"pipewire"));
+    assert!(!base.contains(&"pavucontrol"));
+    assert!(!base.contains(&"noto-fonts"));
+    assert!(!base.contains(&"ttf-jetbrains-mono-nerd"));
+    assert!(!base.contains(&"qt5-wayland"));
+    assert!(!base.contains(&"qt6-wayland"));
     assert!(base.contains(&"earlyoom"));
     assert!(base.contains(&"nftables"));
-    assert!(base.contains(&"wqy-microhei"));
+    assert_eq!(firmware_packages(GpuChoice::QemuVirtio), vec!["linux-firmware-whence"]);
+    assert!(firmware_packages(GpuChoice::Amd).contains(&"linux-firmware-amdgpu"));
+    assert!(firmware_packages(GpuChoice::Amd).contains(&"linux-firmware-broadcom"));
+    assert!(firmware_packages(GpuChoice::Amd).contains(&"linux-firmware-cirrus"));
+    assert!(firmware_packages(GpuChoice::IntelModern).contains(&"linux-firmware-broadcom"));
+    assert!(!firmware_packages(GpuChoice::Amd).contains(&"linux-firmware-nvidia"));
     let tty_base = base_packages(KernelChoice::Linux, "amd", false, false, NetworkStack::SystemdNetworkdIwd);
     assert!(tty_base.contains(&"mkinitcpio"));
+    assert!(!tty_base.contains(&"pipewire"));
+    assert!(!tty_base.contains(&"sof-firmware"));
+    assert!(!tty_base.contains(&"alsa-utils"));
     assert!(!tty_base.contains(&"wqy-microhei"));
     assert!(!tty_base.contains(&"gnome-keyring"));
     let greetd = crate::install::generate_greetd_config(Some("labwc"));
     assert!(greetd.contains("--sessions /usr/share/wayland-sessions"));
     assert!(greetd.contains("--xsessions /usr/share/xsessions"));
     assert!(greetd.contains("--remember-session"));
-    let rc = crate::install::generate_labwc_rc("foot", "pcmanfm", Some("fuzzel"));
+    let rc = generate_labwc_rc("foot", "pcmanfm", Some("fuzzel"));
     assert!(rc.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
     assert!(rc.contains("W-Return"));
     assert!(rc.contains("W-b"));
@@ -353,7 +404,7 @@ fn desktop_catalog_branding_and_languages_are_valid() {
     assert!(rc.contains("<number>3</number>"));
     assert!(rc.contains("GoToDesktop"));
     assert!(rc.contains("W-1"));
-    let menu = crate::install::generate_labwc_menu("foot", "pcmanfm", Some("fuzzel"));
+    let menu = generate_labwc_menu("foot");
     assert!(menu.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
     assert!(menu.contains("id=\"root-menu\""));
     assert!(menu.contains("label=\"Terminal\""));
@@ -361,6 +412,15 @@ fn desktop_catalog_branding_and_languages_are_valid() {
     assert!(menu.contains("label=\"Exit\""));
     assert!(!menu.contains("(foot)"));
     assert!(!menu.contains("Screenshot"));
+    assert!(generate_labwc_environment(UiLang::Ru, true).contains("XKB_DEFAULT_LAYOUT=us,ru"));
+    assert!(!generate_labwc_environment(UiLang::En, false).contains("GTK_THEME"));
+    assert!(locale_gen_for(UiLang::Ru).contains("ru_RU.UTF-8"));
+    assert!(locale_conf_for(UiLang::Ru).contains("LANG=ru_RU.UTF-8"));
+    assert!(vconsole_conf_for(UiLang::Ru).contains("FONT=latarcyrheb-sun16"));
+    assert!(!vconsole_conf_for(UiLang::En).contains("FONT="));
+    assert!(generate_sway_config("foot", "pcmanfm", "fuzzel", true, UiLang::Ru).contains("include /etc/sway/config"));
+    assert!(generate_niri_config("foot", "pcmanfm", "fuzzel", true, UiLang::Ru).contains("grp:alt_shift_toggle"));
+    assert!(generate_i3_config("alacritty", "pcmanfm", "rofi", true, UiLang::Ru).contains("setxkbmap -layout us,ru"));
     assert_eq!(
         crate::install::parse_pacman_progress_line("downloading linux-7.3.9.arch1-1-x86_64.pkg.tar.zst..."),
         Some(("downloading", "linux-7.3.9.arch1-1-x86_64.pkg.tar.zst".to_string()))
@@ -377,10 +437,12 @@ fn desktop_catalog_branding_and_languages_are_valid() {
         crate::install::parse_pacman_total_pkgs("(12/826) installing bash..."),
         Some(826)
     );
-    let hl = crate::install::generate_hyprland_lua("konsole", "dolphin", "fuzzel", true);
-    assert!(hl.contains("local terminal = \"konsole\""));
-    assert!(hl.contains("local fileManager = \"dolphin\""));
+    let hl = generate_hyprland_lua("foot", "pcmanfm", "fuzzel", true, true, UiLang::Ru);
+    assert!(hl.contains("local terminal = \"foot\""));
+    assert!(hl.contains("local fileManager = \"pcmanfm\""));
     assert!(hl.contains("local menu = \"fuzzel\""));
+    assert!(hl.contains("kb_layout = \"us,ru\""));
+    assert!(hl.contains("GTK_THEME"));
     assert!(hl.contains("gnome-keyring-daemon"));
     assert!(hl.contains("hl.on(\"hyprland.start\""));
     assert!(hl.contains("hl.bind(mainMod .. \" + Return\""));
@@ -391,7 +453,10 @@ fn desktop_catalog_branding_and_languages_are_valid() {
     assert!(hl.contains("waybar.jsonc"));
     assert!(hl.contains("mode = \"maximized\""));
     assert!(!hl.contains("autogenerated = true"));
-    let hbar = crate::install::generate_hypr_waybar_jsonc();
+    let hl_de = generate_hyprland_lua("foot", "pcmanfm", "fuzzel", true, false, UiLang::En);
+    assert!(!hl_de.contains("GTK_THEME"));
+    assert!(!hl_de.contains("gsettings set"));
+    let hbar = generate_hypr_waybar_jsonc();
     assert!(hbar.contains("custom/apps"));
     assert!(hbar.contains("hyprland/workspaces"));
     assert!(hbar.contains("persistent-workspaces"));
@@ -399,23 +464,31 @@ fn desktop_catalog_branding_and_languages_are_valid() {
     assert!(hbar.contains("RAM: {used:0.1f}/{total:0.1f}G ({percentage}%)"));
     assert!(!hbar.contains("pulseaudio"));
     assert!(!hbar.contains("network"));
-    let lbar = crate::install::generate_labwc_waybar_jsonc("fuzzel");
+    let lbar = generate_labwc_waybar_jsonc("fuzzel");
     assert!(lbar.contains("custom/apps"));
     assert!(lbar.contains("ext/workspaces"));
     assert!(lbar.contains("CPU: {usage}%"));
     assert!(lbar.contains("RAM: {used:0.1f}/{total:0.1f}G ({percentage}%)"));
     assert!(!lbar.contains("pulseaudio"));
-    assert!(crate::install::generate_gtk_settings().contains("Adwaita-dark"));
-    assert!(crate::install::generate_gtk_css().contains("#0f0f0f"));
-    assert!(crate::install::generate_mako_config().contains("#121212"));
-    assert!(crate::install::generate_browser_launcher_script().contains("chromium"));
-    let fuzzel = crate::install::generate_fuzzel_config();
+    assert!(generate_gtk_settings().contains("Adwaita-dark"));
+    assert!(generate_gtk_css().contains("#0f0f0f"));
+    assert!(generate_mako_config().contains("#121212"));
+    assert!(generate_browser_launcher_script().contains("chromium"));
+    let fuzzel = generate_fuzzel_config();
     assert!(fuzzel.contains("background=101010f2"));
-    let themerc = crate::install::generate_labwc_themerc();
+    let themerc = generate_labwc_themerc();
     assert!(themerc.contains("menu.items.bg.color: #121212"));
     let install_src = include_str!("install.rs");
     assert!(install_src.contains("KYOKAI_GROUPS="));
     assert!(!install_src.contains("useradd -m -G \"$GROUPS\""));
+    assert!(install_src.contains("/etc/pacman.d/hooks/99-kyokai-limine.hook"));
+    assert!(!install_src.contains("90-kyokai-limine.hook"));
+    assert!(install_src.contains("mkinitcpio -P\\n\\\n/usr/local/bin/kyokai-ctl limine-sync"));
+    assert!(install_src.contains("/etc/pam.d/cosmic-greeter"));
+    assert!(install_src.contains("/etc/skel/.config/niri/config.kdl"));
+    assert!(install_src.contains("/etc/skel/.config/i3/config"));
+    assert!(install_src.contains("/etc/skel/.config/sway/config"));
+    assert!(!install_src.contains("/etc/sway/config.d/90-kyokai-shared.conf"));
     assert!(crate::install::dm_enable_script("ly").contains("ly@tty2.service"));
     assert!(crate::install::generate_lowram_sysctl().contains("min_free_kbytes = 16384"));
     assert!(crate::install::generate_lowram_sysctl().contains("vfs_cache_pressure = 100"));
@@ -501,7 +574,8 @@ fn dry_run_install_and_cancel_rollback_succeed() {
     let cfg = InstallConfig {
         desktop_ids: vec!["hyprland".to_string(), "i3".to_string()],
         selected_mirror_url: Some("https://mirror.yandex.ru/archlinux/$repo/os/$arch".to_string()),
-        selected_mirror_speed_bps: Some(8_300_000),
+        selected_mirror_latency_ms: Some(24),
+        lang_code: "ru".to_string(),
         target: Some(InstallTargetMode::UseFreeSpace {
             disk_path: "/dev/vda".to_string(),
             start_bytes: 1024 * 1024,
@@ -542,6 +616,136 @@ fn dry_run_install_and_cancel_rollback_succeed() {
         &mut |_| {},
         &mut |_| {},
     ).is_err());
+
+    let mut esp_app = crate::state::App::new(probe, true);
+    esp_app.target_options = vec![crate::state::TargetOption::UseCustomPartition {
+        disk: crate::model::DiskInfo {
+            path: "/dev/nvme0n1".to_string(),
+            size_bytes: 200 * 1024 * 1024 * 1024,
+            model: "Test".to_string(),
+            transport: "nvme".to_string(),
+            pt_type: "gpt".to_string(),
+            sector_size: 512,
+            partitions: vec![],
+            free_regions: vec![],
+            windows: None,
+        },
+        root_partition: "/dev/nvme0n1p4".to_string(),
+        part_size_bytes: 60 * 1024 * 1024 * 1024,
+        part_fstype: "ext4".to_string(),
+        part_label: "linux".to_string(),
+        efi_partition: None,
+        format_efi: false,
+    }];
+    esp_app.target_cursor = 0;
+    assert!(esp_app.apply_current_target().is_err());
+
+    let custom_disk = crate::model::SystemProbe {
+        firmware: FirmwareMode::Uefi,
+        disks: vec![crate::model::DiskInfo {
+            path: "/dev/nvme0n1".to_string(),
+            size_bytes: 256 * 1024 * 1024 * 1024,
+            model: "Test".to_string(),
+            transport: "nvme".to_string(),
+            pt_type: "gpt".to_string(),
+            sector_size: 512,
+            partitions: vec![
+                PartitionInfo {
+                    path: "/dev/nvme0n1p1".to_string(),
+                    number: Some(1),
+                    start_bytes: 0,
+                    end_bytes: 512 * 1024 * 1024,
+                    size_bytes: 512 * 1024 * 1024,
+                    fstype: String::new(),
+                    label: String::new(),
+                    part_type: "ef00".to_string(),
+                    mountpoint: String::new(),
+                    is_esp: true,
+                    is_windows: false,
+                    is_windows_recovery: false,
+                },
+                PartitionInfo {
+                    path: "/dev/nvme0n1p2".to_string(),
+                    number: Some(2),
+                    start_bytes: 512 * 1024 * 1024,
+                    end_bytes: 40 * 1024 * 1024 * 1024,
+                    size_bytes: 39 * 1024 * 1024 * 1024,
+                    fstype: "exfat".to_string(),
+                    label: "share".to_string(),
+                    part_type: "8300".to_string(),
+                    mountpoint: String::new(),
+                    is_esp: false,
+                    is_windows: false,
+                    is_windows_recovery: false,
+                },
+                PartitionInfo {
+                    path: "/dev/nvme0n1p3".to_string(),
+                    number: Some(3),
+                    start_bytes: 40 * 1024 * 1024 * 1024,
+                    end_bytes: 80 * 1024 * 1024 * 1024,
+                    size_bytes: 40 * 1024 * 1024 * 1024,
+                    fstype: "ext4".to_string(),
+                    label: "mounted".to_string(),
+                    part_type: "8300".to_string(),
+                    mountpoint: "/mnt/data".to_string(),
+                    is_esp: false,
+                    is_windows: false,
+                    is_windows_recovery: false,
+                },
+                PartitionInfo {
+                    path: "/dev/nvme0n1p4".to_string(),
+                    number: Some(4),
+                    start_bytes: 80 * 1024 * 1024 * 1024,
+                    end_bytes: 160 * 1024 * 1024 * 1024,
+                    size_bytes: 80 * 1024 * 1024 * 1024,
+                    fstype: "ext4".to_string(),
+                    label: "linux-root".to_string(),
+                    part_type: "8300".to_string(),
+                    mountpoint: String::new(),
+                    is_esp: false,
+                    is_windows: false,
+                    is_windows_recovery: false,
+                },
+            ],
+            free_regions: vec![],
+            windows: None,
+        }],
+        gpus: vec![],
+        cpu_vendor: "intel".to_string(),
+        total_ram_mib: 8192,
+        network_online: true,
+        windows_hosts: vec![],
+        timezones: vec!["UTC".to_string()],
+    };
+    let mut capp = crate::state::App::new(custom_disk, true);
+    let custom_opts: Vec<_> = capp
+        .target_options
+        .iter()
+        .filter_map(|o| match o {
+            crate::state::TargetOption::UseCustomPartition {
+                root_partition,
+                format_efi,
+                efi_partition,
+                ..
+            } => Some((root_partition.clone(), efi_partition.clone(), *format_efi)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(custom_opts.len(), 1);
+    assert_eq!(custom_opts[0].0, "/dev/nvme0n1p4");
+    assert_eq!(custom_opts[0].1.as_deref(), Some("/dev/nvme0n1p1"));
+    assert!(custom_opts[0].2);
+    capp.target_cursor = 0;
+    assert!(capp.apply_current_target().is_ok());
+    assert!(matches!(
+        capp.modal,
+        Some(crate::state::Modal::ConfirmFormatPartition { .. })
+    ));
+    assert!(crate::state::is_reserved_username("wheel"));
+    assert!(crate::state::is_reserved_username("polkitd"));
+    assert!(crate::state::is_reserved_username("alpm"));
+    assert!(crate::state::is_reserved_username("sddm"));
+    assert!(!crate::state::is_reserved_username("lain"));
 }
 
 #[test]

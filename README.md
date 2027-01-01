@@ -7,7 +7,7 @@
 Arch Linux setup with Btrfs (`zstd:3`), Limine bootloader, and a plain console installer.
 
 - Docs: https://munumajlu3m.github.io/KyokaiLinux/
-- Release `v1.1.3`: https://github.com/munumaJlu3m/KyokaiLinux/releases/tag/v1.1.3
+- Release `v1.1.5`: https://github.com/munumaJlu3m/KyokaiLinux/releases/tag/v1.1.5
 - Screenshots: [screens.md](screens.md)
 - Telegram: https://t.me/kyokailinux
 
@@ -25,16 +25,16 @@ Arch Linux setup with Btrfs (`zstd:3`), Limine bootloader, and a plain console i
 
 | Command | Purpose |
 | --- | --- |
-| `kyokai-storage [status]` | Show local Wi-Fi storage status, path, and LAN URL |
-| `sudo kyokai-storage enable\|disable` | Toggle `kyokai-storage.service` and LAN port `8090` rule |
+| `kyokai-storage [status\|token]` | Show local Wi-Fi storage status, LAN URL with `?token=`, or access token |
+| `sudo kyokai-storage enable\|disable` | Toggle `kyokai-storage.service`, `~/Storage` symlink, and LAN port `8090` rule |
 | `kyokai-screenshot [region]` | Capture full screen or selected area to clipboard |
 | `kyokai-status` | Btrfs flags, `/boot`, zram, orphans, `.pacnew`, services |
 | `kyokai-doctor` | Kernels, `/boot`, OOM, NTP, nftables, UEFI, keyring, Btrfs, SMART |
 | `sudo kyokai-clean [--deep]` | Prune cache, logs, old Trash/thumbnails, flatpaks, orphans |
-| `sudo kyokai-rollback <num>` | Promote Snapper snapshot to `@` |
-| `sudo kyokai-boot-repair` | Remove duplicate `Kyokai` UEFI entries and rebuild `limine.conf` |
-| `sudo kyokai-mirrors` | Rank top 5 Arch mirrors by download speed |
-| `sudo kyokai-update` | Update configs from `main` (keeps local edits in `.kyokainew`) |
+| `sudo kyokai-rollback <num>` | Promote Snapper snapshot to `@` (warns on `/boot` module mismatch) |
+| `sudo kyokai-boot-repair` | Remove duplicate `Kyokai` UEFI entries, sync Limine binary, and rebuild `limine.conf` |
+| `sudo kyokai-mirrors` | Rank top 5 Arch mirrors by HTTP TTFB ping (ms) |
+| `sudo kyokai-update [--check]` | Self-update `kyokai-ctl` + configs from GitHub Releases (SHA-256 verified, preserves local edits in `.kyokainew`) |
 | `kyokai-fastfetch` | Run `fastfetch` with user config or adaptive logo |
 
 ## Build & test

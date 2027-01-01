@@ -6,10 +6,20 @@ pub struct DesktopSelectionPlan {
     pub display_manager: Option<&'static str>,
     pub greetd_cmd: Option<&'static str>,
     pub terminal: &'static str,
+    pub wayland_terminal: &'static str,
+    pub x11_terminal: &'static str,
     pub file_manager: &'static str,
+    pub wayland_fm: &'static str,
     pub wayland_launcher: Option<&'static str>,
     pub x11_launcher: Option<&'static str>,
     pub has_polkit_gnome: bool,
+    pub has_full_de: bool,
+    pub has_minimal_wm: bool,
+    #[cfg(test)]
+    pub has_kde_only: bool,
+    #[cfg(test)]
+    pub needs_qt_wayland: bool,
+    pub needs_shared_keyring: bool,
 }
 
 pub const DESKTOPS: &[DesktopEntry] = &[
@@ -185,7 +195,7 @@ pub const DESKTOPS: &[DesktopEntry] = &[
         id: "i3",
         name: "i3-wm",
         category: DesktopCategory::X11WindowManager,
-        packages: &["i3-wm", "i3status", "i3lock", "xorg-server", "xorg-xinit", "ly"],
+        packages: &["i3-wm", "i3status", "i3lock", "xorg-server", "xorg-xinit", "xorg-setxkbmap", "ly"],
         display_manager: Some("ly"),
         approx_mb: 210,
     },
@@ -294,24 +304,38 @@ fn push_unique(list: &mut Vec<&'static str>, pkg: &'static str) {
 }
 
 pub fn resolve_desktop_plan(ids: &[String]) -> DesktopSelectionPlan {
+    let mut sorted_ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    sorted_ids.sort_unstable();
+    sorted_ids.dedup();
     let mut pkgs: Vec<&'static str> = Vec::new();
     let mut candidate_dms: Vec<&'static str> = Vec::new();
-    let mut greetd_cmd: Option<&'static str> = None;
     let mut has_wayland_wm = false;
     let mut has_wayland_bar_wm = false;
     let mut has_x11_wm = false;
+    let mut has_full_de = false;
     let mut has_gui = false;
-    let mut de_terminal: Option<&'static str> = None;
-    let mut de_fm: Option<&'static str> = None;
+    let mut has_plasma = false;
+    let mut non_plasma_gui = false;
+    let mut needs_qt_wayland = false;
     let mut needs_x11_tools = false;
     let mut has_de_polkit = false;
+    let mut active_ids: Vec<&'static str> = Vec::new();
 
-    for id in ids {
+    for id in sorted_ids {
         let d = find_desktop(id);
         if d.id == "minimal-tty" {
             continue;
         }
         has_gui = true;
+        active_ids.push(d.id);
+        if d.id == "plasma" {
+            has_plasma = true;
+        } else {
+            non_plasma_gui = true;
+        }
+        if matches!(d.id, "plasma" | "lxqt" | "ukui" | "deepin") {
+            needs_qt_wayland = true;
+        }
         for &p in d.packages {
             push_unique(&mut pkgs, p);
         }
@@ -330,6 +354,7 @@ pub fn resolve_desktop_plan(ids: &[String]) -> DesktopSelectionPlan {
                 needs_x11_tools = true;
             }
             DesktopCategory::DesktopEnvironment => {
+                has_full_de = true;
                 needs_x11_tools = true;
                 if matches!(d.id, "plasma" | "gnome" | "cinnamon" | "mate" | "lxqt" | "deepin" | "cosmic") {
                     has_de_polkit = true;
@@ -337,63 +362,90 @@ pub fn resolve_desktop_plan(ids: &[String]) -> DesktopSelectionPlan {
             }
             DesktopCategory::Minimal => {}
         }
-        if de_terminal.is_none() {
-            de_terminal = match d.id {
-                "plasma" => Some("konsole"),
-                "gnome" => Some("gnome-terminal"),
-                "cosmic" => Some("cosmic-terminal"),
-                "xfce" => Some("xfce4-terminal"),
-                "enlightenment" => Some("terminology"),
-                "deepin" => Some("deepin-terminal"),
-                _ => None,
-            };
-        }
-        if de_fm.is_none() {
-            de_fm = match d.id {
-                "plasma" => Some("dolphin"),
-                "gnome" => Some("nautilus"),
-                "cosmic" => Some("cosmic-files"),
-                "xfce" => Some("thunar"),
-                "cinnamon" => Some("nemo"),
-                "mate" => Some("caja"),
-                "lxqt" => Some("pcmanfm-qt"),
-                "lxde" => Some("pcmanfm"),
-                _ => None,
-            };
-        }
-        if greetd_cmd.is_none() {
-            greetd_cmd = match d.id {
-                "hyprland" => Some("Hyprland"),
-                "niri" => Some("niri-session"),
-                "sway" => Some("sway"),
-                "river" => Some("river"),
-                "labwc" => Some("labwc"),
-                "wayfire" => Some("wayfire"),
-                "cage" => Some("cage foot"),
-                "weston" => Some("weston"),
-                _ => None,
-            };
-        }
     }
 
-    let terminal = if let Some(t) = de_terminal {
-        t
-    } else if has_x11_wm {
-        if has_gui {
-            push_unique(&mut pkgs, "alacritty");
-        }
-        "alacritty"
-    } else if has_wayland_wm {
+    let de_term_priority: &[(&str, &str)] = &[
+        ("plasma", "konsole"),
+        ("gnome", "gnome-terminal"),
+        ("cosmic", "cosmic-terminal"),
+        ("xfce", "xfce4-terminal"),
+        ("enlightenment", "terminology"),
+        ("deepin", "deepin-terminal"),
+    ];
+    let de_terminal = de_term_priority
+        .iter()
+        .find(|(id, _)| active_ids.contains(id))
+        .map(|(_, t)| *t);
+
+    let de_fm_priority: &[(&str, &str)] = &[
+        ("plasma", "dolphin"),
+        ("gnome", "nautilus"),
+        ("cosmic", "cosmic-files"),
+        ("xfce", "thunar"),
+        ("cinnamon", "nemo"),
+        ("mate", "caja"),
+        ("lxqt", "pcmanfm-qt"),
+        ("lxde", "pcmanfm"),
+    ];
+    let de_fm = de_fm_priority
+        .iter()
+        .find(|(id, _)| active_ids.contains(id))
+        .map(|(_, fm)| *fm);
+
+    let greetd_priority: &[(&str, &str)] = &[
+        ("hyprland", "Hyprland"),
+        ("niri", "niri-session"),
+        ("sway", "sway"),
+        ("river", "river"),
+        ("labwc", "labwc"),
+        ("wayfire", "wayfire"),
+        ("cage", "cage foot"),
+        ("weston", "weston"),
+    ];
+    let greetd_cmd = greetd_priority
+        .iter()
+        .find(|(id, _)| active_ids.contains(id))
+        .map(|(_, cmd)| *cmd);
+
+    let wayland_terminal = if has_wayland_wm {
         push_unique(&mut pkgs, "foot");
         "foot"
     } else {
-        if has_gui {
-            push_unique(&mut pkgs, "alacritty");
-        }
-        "alacritty"
+        de_terminal.unwrap_or("foot")
     };
 
-    let file_manager = if let Some(fm) = de_fm {
+    let x11_terminal = if has_x11_wm {
+        push_unique(&mut pkgs, "alacritty");
+        "alacritty"
+    } else {
+        de_terminal.unwrap_or("alacritty")
+    };
+
+    let terminal = if has_wayland_wm {
+        wayland_terminal
+    } else if has_x11_wm {
+        x11_terminal
+    } else if let Some(t) = de_terminal {
+        t
+    } else if has_gui {
+        push_unique(&mut pkgs, "foot");
+        "foot"
+    } else {
+        "foot"
+    };
+
+    let has_minimal_wm = has_wayland_wm || has_x11_wm;
+    let wayland_fm = if has_minimal_wm {
+        push_unique(&mut pkgs, "pcmanfm");
+        push_unique(&mut pkgs, "gvfs");
+        "pcmanfm"
+    } else {
+        de_fm.unwrap_or("pcmanfm")
+    };
+
+    let file_manager = if has_minimal_wm {
+        wayland_fm
+    } else if let Some(fm) = de_fm {
         fm
     } else if has_gui {
         push_unique(&mut pkgs, "pcmanfm");
@@ -421,7 +473,7 @@ pub fn resolve_desktop_plan(ids: &[String]) -> DesktopSelectionPlan {
         None
     };
 
-    let has_polkit_gnome = has_gui && (has_wayland_wm || has_x11_wm || !has_de_polkit);
+    let has_polkit_gnome = has_gui && (has_minimal_wm || !has_de_polkit);
     if has_polkit_gnome {
         push_unique(&mut pkgs, "polkit-gnome");
     }
@@ -429,6 +481,11 @@ pub fn resolve_desktop_plan(ids: &[String]) -> DesktopSelectionPlan {
     if needs_x11_tools {
         push_unique(&mut pkgs, "maim");
         push_unique(&mut pkgs, "xclip");
+    }
+
+    if needs_qt_wayland {
+        push_unique(&mut pkgs, "qt5-wayland");
+        push_unique(&mut pkgs, "qt6-wayland");
     }
 
     let dm_priority = ["sddm", "gdm", "cosmic-greeter", "lightdm", "greetd", "ly"];
@@ -453,15 +510,28 @@ pub fn resolve_desktop_plan(ids: &[String]) -> DesktopSelectionPlan {
         }
     }
 
+    let has_kde_only = has_plasma && !non_plasma_gui;
+    let needs_shared_keyring = has_gui && !has_kde_only;
+
     DesktopSelectionPlan {
         packages: pkgs,
         display_manager: chosen_dm,
         greetd_cmd,
         terminal,
+        wayland_terminal,
+        x11_terminal,
         file_manager,
+        wayland_fm,
         wayland_launcher,
         x11_launcher,
         has_polkit_gnome,
+        has_full_de,
+        has_minimal_wm,
+        #[cfg(test)]
+        has_kde_only,
+        #[cfg(test)]
+        needs_qt_wayland,
+        needs_shared_keyring,
     }
 }
 
@@ -607,18 +677,84 @@ pub fn gaming_packages(choice: GpuChoice, kernel: KernelChoice) -> Vec<&'static 
         GpuChoice::NvidiaOpen | GpuChoice::HybridIntelNvidia | GpuChoice::HybridAmdNvidia => {
             pkgs.push("lib32-nvidia-utils");
         }
+        GpuChoice::NvidiaNouveau => {
+            pkgs.push("lib32-vulkan-nouveau");
+        }
         GpuChoice::Amd => {
             pkgs.push("lib32-vulkan-radeon");
         }
         GpuChoice::IntelModern | GpuChoice::IntelLegacy => {
             pkgs.push("lib32-vulkan-intel");
         }
-        _ => {}
+        GpuChoice::QemuVirtio
+        | GpuChoice::VmwareSvga
+        | GpuChoice::VirtualBox
+        | GpuChoice::Basic => {
+            pkgs.push("lib32-vulkan-swrast");
+        }
     }
     if kernel == KernelChoice::LinuxCachyos {
         pkgs.push("scx-scheds");
     }
     pkgs
+}
+
+pub fn firmware_packages(gpu: GpuChoice) -> Vec<&'static str> {
+    match gpu {
+        GpuChoice::QemuVirtio | GpuChoice::VmwareSvga | GpuChoice::VirtualBox => {
+            vec!["linux-firmware-whence"]
+        }
+        GpuChoice::Amd => vec![
+            "linux-firmware-whence",
+            "linux-firmware-amdgpu",
+            "linux-firmware-radeon",
+            "linux-firmware-realtek",
+            "linux-firmware-mediatek",
+            "linux-firmware-atheros",
+            "linux-firmware-broadcom",
+            "linux-firmware-cirrus",
+        ],
+        GpuChoice::IntelModern | GpuChoice::IntelLegacy => vec![
+            "linux-firmware-whence",
+            "linux-firmware-intel",
+            "linux-firmware-realtek",
+            "linux-firmware-mediatek",
+            "linux-firmware-atheros",
+            "linux-firmware-broadcom",
+            "linux-firmware-cirrus",
+        ],
+        GpuChoice::NvidiaOpen | GpuChoice::NvidiaNouveau => vec![
+            "linux-firmware-whence",
+            "linux-firmware-nvidia",
+            "linux-firmware-realtek",
+            "linux-firmware-mediatek",
+            "linux-firmware-atheros",
+            "linux-firmware-broadcom",
+            "linux-firmware-cirrus",
+        ],
+        GpuChoice::HybridIntelNvidia => vec![
+            "linux-firmware-whence",
+            "linux-firmware-intel",
+            "linux-firmware-nvidia",
+            "linux-firmware-realtek",
+            "linux-firmware-mediatek",
+            "linux-firmware-atheros",
+            "linux-firmware-broadcom",
+            "linux-firmware-cirrus",
+        ],
+        GpuChoice::HybridAmdNvidia => vec![
+            "linux-firmware-whence",
+            "linux-firmware-amdgpu",
+            "linux-firmware-radeon",
+            "linux-firmware-nvidia",
+            "linux-firmware-realtek",
+            "linux-firmware-mediatek",
+            "linux-firmware-atheros",
+            "linux-firmware-broadcom",
+            "linux-firmware-cirrus",
+        ],
+        GpuChoice::Basic => vec!["linux-firmware"],
+    }
 }
 
 pub fn base_packages(
@@ -632,18 +768,10 @@ pub fn base_packages(
         "base",
         kernel.package(),
         "mkinitcpio",
-        "linux-firmware",
         "btrfs-progs",
         "dosfstools",
         "limine",
         "efibootmgr",
-        "pipewire",
-        "pipewire-alsa",
-        "pipewire-pulse",
-        "pipewire-jack",
-        "wireplumber",
-        "sof-firmware",
-        "alsa-utils",
         "zram-generator",
         "earlyoom",
         "nftables",
@@ -676,22 +804,24 @@ pub fn base_packages(
     }
     if has_gui {
         pkgs.extend([
+            "pipewire",
+            "pipewire-alsa",
+            "pipewire-pulse",
+            "pipewire-jack",
+            "wireplumber",
+            "sof-firmware",
+            "alsa-utils",
             "xdg-desktop-portal",
             "xdg-desktop-portal-gtk",
             "xdg-user-dirs",
             "gnome-keyring",
             "libsecret",
-            "qt5-wayland",
-            "qt6-wayland",
-            "pavucontrol",
             "libnotify",
             "grim",
             "slurp",
             "wl-clipboard",
-            "wqy-microhei",
             "ttf-dejavu",
-            "noto-fonts",
-            "ttf-jetbrains-mono-nerd",
+            "ttf-liberation",
         ]);
     }
     pkgs

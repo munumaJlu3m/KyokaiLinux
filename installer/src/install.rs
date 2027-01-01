@@ -1,14 +1,19 @@
 use crate::catalog::{
-    DesktopSelectionPlan, base_packages, gaming_packages, resolve_desktop_plan,
+    DesktopSelectionPlan, base_packages, firmware_packages, gaming_packages, resolve_desktop_plan,
     resolve_gpu_packages,
 };
+use crate::desktop_cfg::*;
 use crate::disk::{BTRFS_OPTS, MOUNT_ROOT, PreparedStorage, RollbackStack, prepare_storage};
+use crate::i18n::UiLang;
 use crate::model::{
     FirmwareMode, GpuChoice, InstallConfig, KernelChoice, NetworkStack, OS_NAME, SystemProbe,
 };
 use crate::state::InstallStats;
 pub use kyokai_installer::BootMeta;
-use kyokai_installer::{KYOKAI_ALIASES, KernelBootEntry, render_limine_conf};
+use kyokai_installer::{
+    KYOKAI_ALIASES, KernelBootEntry, format_latency, patch_nftables_storage_rule,
+    render_limine_conf,
+};
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -47,7 +52,7 @@ const TPL_NM_MAC_CONF: &str =
     include_str!("../../system/NetworkManager/conf.d/30-kyokai-mac-rand.conf");
 const TPL_IWD_CONF: &str = include_str!("../../system/iwd/main.conf");
 const TPL_BOOTSPACE_HOOK: &str = include_str!("../../system/pacman.d/hooks/80-kyokai-bootspace.hook");
-const TPL_LIMINE_HOOK: &str = include_str!("../../system/pacman.d/hooks/90-kyokai-limine.hook");
+const TPL_LIMINE_HOOK: &str = include_str!("../../system/pacman.d/hooks/99-kyokai-limine.hook");
 const TPL_PACCACHE_HOOK: &str = include_str!("../../system/pacman.d/hooks/95-kyokai-paccache.hook");
 const TPL_OS_RELEASE_HOOK: &str =
     include_str!("../../system/pacman.d/hooks/96-kyokai-os-release.hook");
@@ -175,338 +180,6 @@ pub fn generate_snapper_config() -> &'static str {
 
 pub fn generate_greetd_config(_fallback_cmd: Option<&str>) -> String {
     "[terminal]\nvt = 1\n\n[default_session]\ncommand = \"tuigreet --time --remember --remember-session --sessions /usr/share/wayland-sessions --xsessions /usr/share/xsessions\"\nuser = \"greeter\"\n".to_string()
-}
-
-pub fn generate_labwc_rc(terminal: &str, file_manager: &str, launcher: Option<&str>) -> String {
-    let launch_cmd = launcher.unwrap_or("fuzzel");
-    let fm_bind = if file_manager.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "    <keybind key=\"W-e\">\n      <action name=\"Execute\" command=\"{}\"/>\n    </keybind>\n",
-            file_manager
-        )
-    };
-    format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-<labwc_config>\n\
-  <core>\n\
-    <gap>4</gap>\n\
-    <adaptiveSync>no</adaptiveSync>\n\
-  </core>\n\
-  <desktops>\n\
-    <number>3</number>\n\
-    <popupTime>0</popupTime>\n\
-    <names>\n\
-      <name>1</name>\n\
-      <name>2</name>\n\
-      <name>3</name>\n\
-    </names>\n\
-  </desktops>\n\
-  <theme>\n\
-    <cornerRadius>0</cornerRadius>\n\
-    <font place=\"ActiveWindow\" name=\"DejaVu Sans\" size=\"10\" slant=\"normal\" weight=\"normal\"/>\n\
-    <font place=\"InactiveWindow\" name=\"DejaVu Sans\" size=\"10\" slant=\"normal\" weight=\"normal\"/>\n\
-    <font place=\"MenuItem\" name=\"DejaVu Sans\" size=\"10\" slant=\"normal\" weight=\"normal\"/>\n\
-  </theme>\n\
-  <keyboard>\n\
-    <default/>\n\
-    <repeatRate>35</repeatRate>\n\
-    <repeatDelay>300</repeatDelay>\n\
-    <keybind key=\"W-Return\">\n\
-      <action name=\"Execute\" command=\"{term}\"/>\n\
-    </keybind>\n\
-    <keybind key=\"W-b\">\n\
-      <action name=\"Execute\" command=\"/usr/local/bin/kyokai-browser\"/>\n\
-    </keybind>\n\
-    <keybind key=\"W-f\">\n\
-      <action name=\"Execute\" command=\"{launch}\"/>\n\
-    </keybind>\n\
-{fm}\
-    <keybind key=\"W-q\">\n\
-      <action name=\"Close\"/>\n\
-    </keybind>\n\
-    <keybind key=\"A-F4\">\n\
-      <action name=\"Close\"/>\n\
-    </keybind>\n\
-    <keybind key=\"W-m\">\n\
-      <action name=\"ToggleMaximize\"/>\n\
-    </keybind>\n\
-    <keybind key=\"W-S-f\">\n\
-      <action name=\"ToggleFullscreen\"/>\n\
-    </keybind>\n\
-    <keybind key=\"A-Tab\">\n\
-      <action name=\"NextWindow\"/>\n\
-    </keybind>\n\
-    <keybind key=\"Print\">\n\
-      <action name=\"Execute\" command=\"/usr/local/bin/kyokai-screenshot full\"/>\n\
-    </keybind>\n\
-    <keybind key=\"S-Print\">\n\
-      <action name=\"Execute\" command=\"/usr/local/bin/kyokai-screenshot region\"/>\n\
-    </keybind>\n\
-    <keybind key=\"W-S-e\">\n\
-      <action name=\"Exit\"/>\n\
-    </keybind>\n\
-    <keybind key=\"W-1\">\n\
-      <action name=\"GoToDesktop\" to=\"1\"/>\n\
-    </keybind>\n\
-    <keybind key=\"W-2\">\n\
-      <action name=\"GoToDesktop\" to=\"2\"/>\n\
-    </keybind>\n\
-    <keybind key=\"W-3\">\n\
-      <action name=\"GoToDesktop\" to=\"3\"/>\n\
-    </keybind>\n\
-    <keybind key=\"W-S-1\">\n\
-      <action name=\"SendToDesktop\" to=\"1\" follow=\"no\"/>\n\
-    </keybind>\n\
-    <keybind key=\"W-S-2\">\n\
-      <action name=\"SendToDesktop\" to=\"2\" follow=\"no\"/>\n\
-    </keybind>\n\
-    <keybind key=\"W-S-3\">\n\
-      <action name=\"SendToDesktop\" to=\"3\" follow=\"no\"/>\n\
-    </keybind>\n\
-  </keyboard>\n\
-  <mouse>\n\
-    <default/>\n\
-    <context name=\"Root\">\n\
-      <mousebind button=\"Right\" action=\"Press\">\n\
-        <action name=\"ShowMenu\" menu=\"root-menu\"/>\n\
-      </mousebind>\n\
-    </context>\n\
-  </mouse>\n\
-</labwc_config>\n",
-        term = terminal,
-        launch = launch_cmd,
-        fm = fm_bind
-    )
-}
-
-pub fn generate_labwc_menu(terminal: &str, _file_manager: &str, _launcher: Option<&str>) -> String {
-    format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-<labwc_menu>\n\
-  <menu id=\"root-menu\" label=\"Kyokai\">\n\
-    <item label=\"Terminal\">\n\
-      <action name=\"Execute\" command=\"{term}\"/>\n\
-    </item>\n\
-    <separator/>\n\
-    <item label=\"Reconfigure\">\n\
-      <action name=\"Reconfigure\"/>\n\
-    </item>\n\
-    <item label=\"Exit\">\n\
-      <action name=\"Exit\"/>\n\
-    </item>\n\
-  </menu>\n\
-</labwc_menu>\n",
-        term = terminal
-    )
-}
-
-fn generate_labwc_environment() -> &'static str {
-    "XKB_DEFAULT_LAYOUT=us\nXDG_CURRENT_DESKTOP=labwc:wlroots\nGTK_THEME=Adwaita:dark\n"
-}
-
-fn generate_labwc_autostart(has_polkit_gnome: bool) -> String {
-    let mut s = String::new();
-    s.push_str("dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP >/dev/null 2>&1 &\n");
-    s.push_str("gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' >/dev/null 2>&1 &\n");
-    s.push_str("gsettings set org.gnome.desktop.interface gtk-theme 'Adwaita-dark' >/dev/null 2>&1 &\n");
-    s.push_str("gnome-keyring-daemon --start --components=secrets >/dev/null 2>&1 &\n");
-    if has_polkit_gnome {
-        s.push_str("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 >/dev/null 2>&1 &\n");
-    }
-    s.push_str("swaybg -c '#0e0e0e' >/dev/null 2>&1 &\n");
-    s.push_str("mako >/dev/null 2>&1 &\n");
-    s.push_str("waybar -c \"$HOME/.config/labwc/waybar.jsonc\" -s \"$HOME/.config/labwc/waybar.css\" >/dev/null 2>&1 &\n");
-    s
-}
-
-pub fn generate_browser_launcher_script() -> &'static str {
-    "#!/bin/sh\n\
-for b in chromium firefox librewolf brave google-chrome-stable zen-browser vivaldi-stable opera; do\n\
-    if command -v \"$b\" >/dev/null 2>&1; then\n\
-        exec \"$b\" \"$@\"\n\
-    fi\n\
-done\n\
-if command -v notify-send >/dev/null 2>&1; then\n\
-    notify-send -t 3000 \"KyokaiLinux\" \"No browser installed (e.g. sudo pacman -S chromium)\"\n\
-fi\n\
-exit 1\n"
-}
-
-pub fn generate_gtk_settings() -> &'static str {
-    "[Settings]\ngtk-theme-name=Adwaita-dark\ngtk-application-prefer-dark-theme=1\ngtk-font-name=DejaVu Sans 10\n"
-}
-
-pub fn generate_gtk_css() -> &'static str {
-    "window, dialog, .background { background-color: #0f0f0f; color: #e5e5e5; }\n\
-headerbar, menubar, toolbar, .toolbar, .titlebar { background-color: #141414; color: #e5e5e5; border-color: #242424; box-shadow: none; }\n\
-treeview, iconview, .view, textview text, list, listbox, row { background-color: #0c0c0c; color: #e5e5e5; }\n\
-.sidebar, scrolledwindow, frame, paned > separator { background-color: #111111; color: #d4d4d4; border-color: #222222; }\n\
-entry { background-color: #171717; color: #f0f0f0; border: 1px solid #303030; box-shadow: none; }\n\
-button { background-color: #181818; color: #e5e5e5; border: 1px solid #2b2b2b; box-shadow: none; }\n\
-button:hover { background-color: #232323; border-color: #444444; }\n\
-*:selected, treeview:selected, iconview:selected, row:selected, menuitem:hover { background-color: #e5e5e5; color: #0a0a0a; }\n\
-menu, .menu, popover { background-color: #121212; color: #e5e5e5; border: 1px solid #2e2e2e; }\n\
-statusbar, .statusbar { background-color: #101010; color: #9a9a9a; border-top: 1px solid #222222; }\n\
-scrollbar slider { background-color: #3a3a3a; }\n\
-scrollbar slider:hover { background-color: #5a5a5a; }\n"
-}
-
-pub fn generate_mako_config() -> &'static str {
-    "font=DejaVu Sans 10\n\
-background-color=#121212\n\
-text-color=#e5e5e5\n\
-border-color=#333333\n\
-border-size=1\n\
-border-radius=0\n\
-padding=10\n\
-default-timeout=4000\n"
-}
-
-pub fn generate_labwc_waybar_jsonc(launcher: &str) -> String {
-    format!(
-        "{{\n  \"layer\": \"top\",\n  \"position\": \"top\",\n  \"height\": 28,\n  \"modules-left\": [\"custom/apps\", \"ext/workspaces\"],\n  \"modules-center\": [\"clock\"],\n  \"modules-right\": [\"cpu\", \"memory\", \"tray\"],\n  \"custom/apps\": {{\n    \"format\": \"Apps\",\n    \"on-click\": \"{}\",\n    \"tooltip\": false\n  }},\n  \"ext/workspaces\": {{\n    \"format\": \"{{name}}\",\n    \"sort-by-number\": true,\n    \"on-click\": \"activate\"\n  }},\n  \"clock\": {{\n    \"format\": \"{{:%H:%M  %Y-%m-%d}}\"\n  }},\n  \"cpu\": {{\n    \"interval\": 2,\n    \"format\": \"CPU: {{usage}}%\"\n  }},\n  \"memory\": {{\n    \"interval\": 2,\n    \"format\": \"RAM: {{used:0.1f}}/{{total:0.1f}}G ({{percentage}}%)\"\n  }},\n  \"tray\": {{\n    \"spacing\": 8\n  }}\n}}\n",
-        launcher
-    )
-}
-
-pub fn generate_hypr_waybar_jsonc() -> &'static str {
-    "{\n  \"layer\": \"top\",\n  \"position\": \"top\",\n  \"height\": 28,\n  \"modules-left\": [\"custom/apps\", \"hyprland/workspaces\"],\n  \"modules-center\": [\"clock\"],\n  \"modules-right\": [\"cpu\", \"memory\", \"tray\"],\n  \"custom/apps\": {\n    \"format\": \"Apps\",\n    \"on-click\": \"fuzzel\",\n    \"tooltip\": false\n  },\n  \"hyprland/workspaces\": {\n    \"format\": \"{name}\",\n    \"on-click\": \"activate\",\n    \"persistent-workspaces\": {\n      \"*\": 3\n    }\n  },\n  \"clock\": {\n    \"format\": \"{:%H:%M  %Y-%m-%d}\"\n  },\n  \"cpu\": {\n    \"interval\": 2,\n    \"format\": \"CPU: {usage}%\"\n  },\n  \"memory\": {\n    \"interval\": 2,\n    \"format\": \"RAM: {used:0.1f}/{total:0.1f}G ({percentage}%)\"\n  },\n  \"tray\": {\n    \"spacing\": 8\n  }\n}\n"
-}
-
-fn generate_labwc_waybar_css() -> &'static str {
-    "* { border: none; border-radius: 0; font-family: 'JetBrainsMono Nerd Font', 'DejaVu Sans Mono', monospace; font-size: 12px; box-shadow: none; }\n\
-window#waybar { background: #0c0c0c; color: #e5e5e5; border-bottom: 1px solid #242424; }\n\
-#custom-apps { padding: 0 12px; margin-right: 6px; color: #e5e5e5; background: #161616; border-right: 1px solid #242424; }\n\
-#custom-apps:hover { background: #242424; color: #ffffff; }\n\
-#workspaces button { padding: 0 10px; color: #7e7e7e; background: transparent; border-right: 1px solid #1b1b1b; }\n\
-#workspaces button.active { color: #ffffff; background: #1d1d1d; }\n\
-#workspaces button:hover { color: #ffffff; background: #171717; }\n\
-#clock, #cpu, #memory, #tray { padding: 0 10px; color: #dcdcdc; }\n"
-}
-
-pub fn generate_labwc_themerc() -> &'static str {
-    "border.width: 1\n\
-window.active.title.bg: Solid\n\
-window.active.title.bg.color: #161616\n\
-window.active.label.text.color: #f0f0f0\n\
-window.active.border.color: #555555\n\
-window.active.button.unpressed.image.color: #dcdcdc\n\
-window.inactive.title.bg: Solid\n\
-window.inactive.title.bg.color: #0e0e0e\n\
-window.inactive.label.text.color: #888888\n\
-window.inactive.border.color: #2a2a2a\n\
-window.inactive.button.unpressed.image.color: #666666\n\
-menu.border.width: 1\n\
-menu.border.color: #3a3a3a\n\
-menu.items.bg: Solid\n\
-menu.items.bg.color: #121212\n\
-menu.items.text.color: #e5e5e5\n\
-menu.items.active.bg: Solid\n\
-menu.items.active.bg.color: #e5e5e5\n\
-menu.items.active.text.color: #0a0a0a\n\
-menu.separator.color: #2c2c2c\n"
-}
-
-pub fn generate_fuzzel_config() -> &'static str {
-    "[main]\n\
-font=DejaVu Sans Mono:size=11\n\
-prompt=\"> \"\n\
-lines=12\n\
-width=42\n\
-horizontal-pad=16\n\
-vertical-pad=12\n\
-inner-pad=8\n\
-\n\
-[colors]\n\
-background=101010f2\n\
-text=e5e5e5ff\n\
-prompt=999999ff\n\
-input=ffffffff\n\
-match=ffffffff\n\
-selection=e5e5e5ff\n\
-selection-text=0a0a0aff\n\
-selection-match=000000ff\n\
-border=444444ff\n\
-\n\
-[border]\n\
-width=1\n\
-radius=0\n"
-}
-
-pub fn generate_hyprland_lua(
-    terminal: &str,
-    file_manager: &str,
-    launcher: &str,
-    has_polkit_gnome: bool,
-) -> String {
-    let mut s = String::new();
-    s.push_str(&format!("local terminal = \"{}\"\n", terminal));
-    s.push_str(&format!("local fileManager = \"{}\"\n", file_manager));
-    s.push_str(&format!("local menu = \"{}\"\n", launcher));
-    s.push_str("local mainMod = \"SUPER\"\n\n");
-    s.push_str("hl.env(\"XCURSOR_SIZE\", \"24\")\n");
-    s.push_str("hl.env(\"HYPRCURSOR_SIZE\", \"24\")\n");
-    s.push_str("hl.env(\"GTK_THEME\", \"Adwaita:dark\")\n");
-    s.push_str("hl.env(\"ELECTRON_OZONE_PLATFORM_HINT\", \"auto\")\n\n");
-    s.push_str("hl.config({\n");
-    s.push_str("  input = {\n");
-    s.push_str("    kb_layout = \"us\",\n");
-    s.push_str("    follow_mouse = 1,\n");
-    s.push_str("  },\n");
-    s.push_str("  general = {\n");
-    s.push_str("    gaps_in = 4,\n");
-    s.push_str("    gaps_out = 8,\n");
-    s.push_str("    border_size = 1,\n");
-    s.push_str("    col = {\n");
-    s.push_str("      active_border = \"rgba(e5e5e5ee)\",\n");
-    s.push_str("      inactive_border = \"rgba(2a2a2a88)\",\n");
-    s.push_str("    },\n");
-    s.push_str("  },\n");
-    s.push_str("  decoration = {\n");
-    s.push_str("    rounding = 0,\n");
-    s.push_str("  },\n");
-    s.push_str("})\n\n");
-    s.push_str("hl.on(\"hyprland.start\", function ()\n");
-    s.push_str("  hl.exec_cmd(\"dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP=Hyprland\")\n");
-    s.push_str("  hl.exec_cmd(\"gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark'\")\n");
-    s.push_str("  hl.exec_cmd(\"gsettings set org.gnome.desktop.interface gtk-theme 'Adwaita-dark'\")\n");
-    s.push_str("  hl.exec_cmd(\"gnome-keyring-daemon --start --components=secrets\")\n");
-    if has_polkit_gnome {
-        s.push_str("  hl.exec_cmd(\"/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1\")\n");
-    }
-    s.push_str("  hl.exec_cmd(\"swaybg -c '#0e0e0e'\")\n");
-    s.push_str("  hl.exec_cmd(\"mako\")\n");
-    s.push_str("  hl.exec_cmd(\"sh -c 'waybar -c \\\"$HOME/.config/hypr/waybar.jsonc\\\" -s \\\"$HOME/.config/hypr/waybar.css\\\"'\")\n");
-    s.push_str("end)\n\n");
-    s.push_str("hl.bind(mainMod .. \" + Return\", hl.dsp.exec_cmd(terminal))\n");
-    s.push_str("hl.bind(mainMod .. \" + B\", hl.dsp.exec_cmd(\"/usr/local/bin/kyokai-browser\"))\n");
-    s.push_str("hl.bind(mainMod .. \" + F\", hl.dsp.exec_cmd(menu))\n");
-    if !file_manager.is_empty() {
-        s.push_str("hl.bind(mainMod .. \" + E\", hl.dsp.exec_cmd(fileManager))\n");
-    }
-    s.push_str("hl.bind(mainMod .. \" + Q\", hl.dsp.window.close())\n");
-    s.push_str("hl.bind(mainMod .. \" + V\", hl.dsp.window.float({ action = \"toggle\" }))\n");
-    s.push_str("hl.bind(mainMod .. \" + M\", hl.dsp.window.fullscreen({ mode = \"maximized\", action = \"toggle\" }))\n");
-    s.push_str("hl.bind(mainMod .. \" + SHIFT + F\", hl.dsp.window.fullscreen({ mode = \"fullscreen\", action = \"toggle\" }))\n");
-    s.push_str("hl.bind(mainMod .. \" + SHIFT + E\", hl.dsp.exec_cmd(\"hyprctl dispatch 'hl.dsp.exit()'\"))\n");
-    s.push_str("hl.bind(mainMod .. \" + left\", hl.dsp.focus({ direction = \"left\" }))\n");
-    s.push_str("hl.bind(mainMod .. \" + right\", hl.dsp.focus({ direction = \"right\" }))\n");
-    s.push_str("hl.bind(mainMod .. \" + up\", hl.dsp.focus({ direction = \"up\" }))\n");
-    s.push_str("hl.bind(mainMod .. \" + down\", hl.dsp.focus({ direction = \"down\" }))\n");
-    s.push_str("for i = 1, 9 do\n");
-    s.push_str("  local key = tostring(i)\n");
-    s.push_str("  hl.bind(mainMod .. \" + \" .. key, hl.dsp.focus({ workspace = i }))\n");
-    s.push_str("  hl.bind(mainMod .. \" + SHIFT + \" .. key, hl.dsp.window.move({ workspace = i }))\n");
-    s.push_str("end\n");
-    s.push_str("hl.bind(\"Print\", hl.dsp.exec_cmd(\"/usr/local/bin/kyokai-screenshot full\"))\n");
-    s.push_str("hl.bind(\"SHIFT + Print\", hl.dsp.exec_cmd(\"/usr/local/bin/kyokai-screenshot region\"))\n");
-    s
-}
-
-fn generate_browser_flags() -> &'static str {
-    "--password-store=gnome-libsecret\n--ozone-platform-hint=auto\n"
 }
 
 pub fn dm_enable_script(dm: &str) -> String {
@@ -712,11 +385,24 @@ fn run_pacman_tracked(
 
     let stdout_handle = child.stdout.take().map(|out| {
         let st = state.clone();
+        let tail = stderr_tail.clone();
         thread::spawn(move || {
             let mut seen_dl = HashSet::new();
             let mut seen_in = HashSet::new();
             for line in BufReader::new(out).lines().map_while(Result::ok) {
                 append_install_log(&line);
+                let low = line.to_ascii_lowercase();
+                if (low.starts_with("error:") || low.contains("failed retrieving file") || low.contains("failed to commit transaction") || low.contains("invalid or corrupted"))
+                    && let Ok(mut t) = tail.lock()
+                {
+                    if t.len() >= 20 {
+                        t.remove(0);
+                    }
+                    let clean = line.trim().to_string();
+                    if !clean.is_empty() {
+                        t.push(clean);
+                    }
+                }
                 if let Some(total) = parse_pacman_total_pkgs(&line)
                     && let Ok(mut guard) = st.lock()
                     && total > guard.total_pkgs
@@ -770,7 +456,7 @@ fn run_pacman_tracked(
                     guard.current_item = item;
                 }
                 if let Ok(mut t) = tail.lock() {
-                    if t.len() >= 12 {
+                    if t.len() >= 40 {
                         t.remove(0);
                     }
                     let clean = line.trim().to_string();
@@ -804,13 +490,13 @@ fn run_pacman_tracked(
         let cur_inst = total_log_inst.saturating_sub(base_installed);
         let now = Instant::now();
         let dt = now.duration_since(prev_time).as_secs_f64();
-        if dt >= 0.4 {
+        if dt >= 0.25 {
             let delta = cur_bytes.saturating_sub(prev_bytes) as f64;
             let inst_bps = delta / dt;
             if smoothed_bps <= 0.0 {
                 smoothed_bps = inst_bps;
             } else {
-                smoothed_bps = smoothed_bps * 0.65 + inst_bps * 0.35;
+                smoothed_bps = smoothed_bps * 0.5 + inst_bps * 0.5;
             }
             prev_bytes = cur_bytes;
             prev_time = now;
@@ -850,7 +536,7 @@ fn run_pacman_tracked(
         }
         match child.try_wait() {
             Ok(Some(st)) => break st,
-            Ok(None) => thread::sleep(Duration::from_millis(200)),
+            Ok(None) => thread::sleep(Duration::from_millis(80)),
             Err(e) => {
                 if let Some(h) = stdout_handle {
                     let _ = h.join();
@@ -873,7 +559,30 @@ fn run_pacman_tracked(
         let reason = stderr_tail
             .lock()
             .ok()
-            .and_then(|t| t.last().cloned())
+            .map(|t| {
+                let useful: Vec<String> = t
+                    .iter()
+                    .filter(|l| {
+                        let low = l.to_ascii_lowercase();
+                        !low.contains("failed to install packages to new root")
+                    })
+                    .cloned()
+                    .collect();
+                if let Some(err_line) = useful.iter().rev().find(|l| {
+                    let low = l.to_ascii_lowercase();
+                    low.starts_with("error:")
+                        || low.contains("error:")
+                        || low.contains("failed retrieving")
+                        || low.contains("corrupted")
+                        || low.contains("conflict")
+                }) {
+                    err_line.clone()
+                } else if !useful.is_empty() {
+                    useful.into_iter().rev().take(2).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" | ")
+                } else {
+                    t.last().cloned().unwrap_or_default()
+                }
+            })
             .unwrap_or_default();
         if reason.is_empty() {
             return Err(format!(
@@ -881,7 +590,7 @@ fn run_pacman_tracked(
                 program, status, INSTALL_LOG_PATH
             ));
         }
-        return Err(format!("{} failed: {}", program, reason));
+        return Err(format!("{} failed: {} (log: {})", program, reason, INSTALL_LOG_PATH));
     }
     Ok(())
 }
@@ -1023,53 +732,57 @@ fn write_desktop_configs(
     config: &InstallConfig,
     plan: &DesktopSelectionPlan,
 ) -> Result<(), String> {
+    let lang = UiLang::from_code(&config.lang_code);
     let has_gui = config.desktop_ids.iter().any(|id| id != "minimal-tty");
+    let apply_dark_gtk = plan.has_minimal_wm && !plan.has_full_de;
     if has_gui {
-        write_target(
-            "/etc/xdg/xdg-desktop-portal/portals.conf",
-            "[preferred]\ndefault=gtk\norg.freedesktop.impl.portal.Secret=gnome-keyring\n",
-        )?;
-        write_target(
-            "/etc/xdg/xdg-desktop-portal/hyprland-portals.conf",
-            "[preferred]\ndefault=hyprland;gtk\norg.freedesktop.impl.portal.Secret=gnome-keyring\n",
-        )?;
-        for name in [
-            "sway-portals.conf",
-            "labwc-portals.conf",
-            "niri-portals.conf",
-            "river-portals.conf",
-            "wayfire-portals.conf",
-            "wlroots-portals.conf",
-        ] {
+        if plan.needs_shared_keyring {
             write_target(
-                &format!("/etc/xdg/xdg-desktop-portal/{}", name),
-                "[preferred]\ndefault=wlr;gtk\norg.freedesktop.impl.portal.Secret=gnome-keyring\n",
+                "/etc/xdg/xdg-desktop-portal/portals.conf",
+                "[preferred]\ndefault=gtk\norg.freedesktop.impl.portal.Secret=gnome-keyring\n",
             )?;
-        }
-        write_target(
-            "/etc/xdg/xdg-desktop-portal/kde-portals.conf",
-            "[preferred]\ndefault=kde;gtk\norg.freedesktop.impl.portal.Secret=gnome-keyring\n",
-        )?;
-        write_target(
-            "/etc/xdg/xdg-desktop-portal/gnome-portals.conf",
-            "[preferred]\ndefault=gnome;gtk\norg.freedesktop.impl.portal.Secret=gnome-keyring\n",
-        )?;
-        write_target(
-            "/etc/skel/.config/kwalletrc",
-            "[org.freedesktop.secrets]\napiEnabled=false\n",
-        )?;
-        for flag_file in [
-            "chromium-flags.conf",
-            "chrome-flags.conf",
-            "brave-flags.conf",
-            "vivaldi-flags.conf",
-            "opera-flags.conf",
-            "electron-flags.conf",
-        ] {
             write_target(
-                &format!("/etc/skel/.config/{}", flag_file),
-                generate_browser_flags(),
+                "/etc/xdg/xdg-desktop-portal/hyprland-portals.conf",
+                "[preferred]\ndefault=hyprland;gtk\norg.freedesktop.impl.portal.Secret=gnome-keyring\n",
             )?;
+            for name in [
+                "sway-portals.conf",
+                "labwc-portals.conf",
+                "niri-portals.conf",
+                "river-portals.conf",
+                "wayfire-portals.conf",
+                "wlroots-portals.conf",
+            ] {
+                write_target(
+                    &format!("/etc/xdg/xdg-desktop-portal/{}", name),
+                    "[preferred]\ndefault=wlr;gtk\norg.freedesktop.impl.portal.Secret=gnome-keyring\n",
+                )?;
+            }
+            write_target(
+                "/etc/xdg/xdg-desktop-portal/kde-portals.conf",
+                "[preferred]\ndefault=kde;gtk\norg.freedesktop.impl.portal.Secret=gnome-keyring\n",
+            )?;
+            write_target(
+                "/etc/xdg/xdg-desktop-portal/gnome-portals.conf",
+                "[preferred]\ndefault=gnome;gtk\norg.freedesktop.impl.portal.Secret=gnome-keyring\n",
+            )?;
+            write_target(
+                "/etc/skel/.config/kwalletrc",
+                "[org.freedesktop.secrets]\napiEnabled=false\n",
+            )?;
+            for flag_file in [
+                "chromium-flags.conf",
+                "chrome-flags.conf",
+                "brave-flags.conf",
+                "vivaldi-flags.conf",
+                "opera-flags.conf",
+                "electron-flags.conf",
+            ] {
+                write_target(
+                    &format!("/etc/skel/.config/{}", flag_file),
+                    generate_browser_flags(),
+                )?;
+            }
         }
         write_target(
             "/etc/profile.d/kyokai-browser.sh",
@@ -1089,11 +802,15 @@ fn write_desktop_configs(
                 let _ = fs::set_permissions(&bpath, perms);
             }
         }
-        write_target("/etc/skel/.config/gtk-3.0/settings.ini", generate_gtk_settings())?;
-        write_target("/etc/skel/.config/gtk-4.0/settings.ini", generate_gtk_settings())?;
-        write_target("/etc/skel/.config/gtk-3.0/gtk.css", generate_gtk_css())?;
-        write_target("/etc/skel/.config/gtk-4.0/gtk.css", generate_gtk_css())?;
-        write_target("/etc/skel/.config/mako/config", generate_mako_config())?;
+        if apply_dark_gtk {
+            write_target("/etc/skel/.config/gtk-3.0/settings.ini", generate_gtk_settings())?;
+            write_target("/etc/skel/.config/gtk-4.0/settings.ini", generate_gtk_settings())?;
+            write_target("/etc/skel/.config/gtk-3.0/gtk.css", generate_gtk_css())?;
+            write_target("/etc/skel/.config/gtk-4.0/gtk.css", generate_gtk_css())?;
+        }
+        if plan.wayland_launcher.is_some() {
+            write_target("/etc/skel/.config/mako/config", generate_mako_config())?;
+        }
     }
 
     if config.desktop_ids.iter().any(|id| id == "plasma") {
@@ -1123,11 +840,11 @@ fn write_desktop_configs(
     if config.desktop_ids.iter().any(|id| id == "labwc") {
         write_target(
             "/etc/skel/.config/labwc/rc.xml",
-            &generate_labwc_rc(plan.terminal, plan.file_manager, plan.wayland_launcher),
+            &generate_labwc_rc(plan.wayland_terminal, plan.wayland_fm, plan.wayland_launcher),
         )?;
         write_target(
             "/etc/skel/.config/labwc/menu.xml",
-            &generate_labwc_menu(plan.terminal, plan.file_manager, plan.wayland_launcher),
+            &generate_labwc_menu(plan.wayland_terminal),
         )?;
         write_target(
             "/etc/skel/.config/labwc/themerc-override",
@@ -1135,11 +852,11 @@ fn write_desktop_configs(
         )?;
         write_target(
             "/etc/skel/.config/labwc/environment",
-            generate_labwc_environment(),
+            &generate_labwc_environment(lang, apply_dark_gtk),
         )?;
         write_target(
             "/etc/skel/.config/labwc/autostart",
-            &generate_labwc_autostart(plan.has_polkit_gnome),
+            &generate_labwc_autostart(plan.has_polkit_gnome, apply_dark_gtk),
         )?;
         write_target(
             "/etc/skel/.config/labwc/waybar.jsonc",
@@ -1147,44 +864,33 @@ fn write_desktop_configs(
         )?;
         write_target(
             "/etc/skel/.config/labwc/waybar.css",
-            generate_labwc_waybar_css(),
+            generate_waybar_css(),
         )?;
     }
 
     if config.desktop_ids.iter().any(|id| id == "sway") {
-        let mut sway_extra = String::new();
-        sway_extra.push_str("bindsym Print exec /usr/local/bin/kyokai-screenshot full\n");
-        sway_extra.push_str("bindsym Shift+Print exec /usr/local/bin/kyokai-screenshot region\n");
-        sway_extra.push_str(&format!("set $term {}\n", plan.terminal));
-        sway_extra.push_str(&format!(
-            "set $menu {}\n",
-            plan.wayland_launcher.unwrap_or("fuzzel")
-        ));
-        sway_extra.push_str(&format!("bindsym Mod4+Return exec {}\n", plan.terminal));
-        sway_extra.push_str(&format!(
-            "bindsym Mod4+d exec {}\n",
-            plan.wayland_launcher.unwrap_or("fuzzel")
-        ));
-        if !plan.file_manager.is_empty() {
-            sway_extra.push_str(&format!("bindsym Mod4+e exec {}\n", plan.file_manager));
-        }
-        sway_extra.push_str("exec_always dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP=sway\n");
-        sway_extra.push_str("exec gnome-keyring-daemon --start --components=secrets\n");
-        if plan.has_polkit_gnome {
-            sway_extra.push_str("exec /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1\n");
-        }
-        sway_extra.push_str("exec mako\n");
-        write_target("/etc/sway/config.d/90-kyokai-shared.conf", &sway_extra)?;
+        write_target(
+            "/etc/skel/.config/sway/config",
+            &generate_sway_config(
+                plan.wayland_terminal,
+                plan.wayland_fm,
+                plan.wayland_launcher.unwrap_or("fuzzel"),
+                plan.has_polkit_gnome,
+                lang,
+            ),
+        )?;
     }
 
     if config.desktop_ids.iter().any(|id| id == "hyprland") {
         write_target(
             "/etc/skel/.config/hypr/hyprland.lua",
             &generate_hyprland_lua(
-                plan.terminal,
-                plan.file_manager,
+                plan.wayland_terminal,
+                plan.wayland_fm,
                 plan.wayland_launcher.unwrap_or("fuzzel"),
                 plan.has_polkit_gnome,
+                apply_dark_gtk,
+                lang,
             ),
         )?;
         write_target(
@@ -1193,46 +899,41 @@ fn write_desktop_configs(
         )?;
         write_target(
             "/etc/skel/.config/hypr/waybar.css",
-            generate_labwc_waybar_css(),
+            generate_waybar_css(),
         )?;
     }
 
     if config.desktop_ids.iter().any(|id| id == "niri") {
-        let mut niri = String::new();
-        niri.push_str("spawn-at-startup \"gnome-keyring-daemon\" \"--start\" \"--components=secrets\"\n");
-        if plan.has_polkit_gnome {
-            niri.push_str("spawn-at-startup \"/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1\"\n");
-        }
-        niri.push_str("spawn-at-startup \"mako\"\n");
-        niri.push_str("spawn-at-startup \"waybar\"\n");
-        write_target("/etc/skel/.config/niri/kyokai-shared.kdl", &niri)?;
+        write_target(
+            "/etc/skel/.config/niri/config.kdl",
+            &generate_niri_config(
+                plan.wayland_terminal,
+                plan.wayland_fm,
+                plan.wayland_launcher.unwrap_or("fuzzel"),
+                plan.has_polkit_gnome,
+                lang,
+            ),
+        )?;
     }
 
     if config.desktop_ids.iter().any(|id| id == "i3") {
-        let mut i3 = String::new();
-        i3.push_str("exec --no-startup-id dbus-update-activation-environment --systemd DISPLAY XDG_CURRENT_DESKTOP=i3\n");
-        i3.push_str("exec --no-startup-id gnome-keyring-daemon --start --components=secrets\n");
-        if plan.has_polkit_gnome {
-            i3.push_str("exec --no-startup-id /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1\n");
-        }
-        i3.push_str(&format!("bindsym $mod+Return exec {}\n", plan.terminal));
-        i3.push_str(&format!(
-            "bindsym $mod+d exec {} -show drun\n",
-            plan.x11_launcher.unwrap_or("rofi")
-        ));
-        if !plan.file_manager.is_empty() {
-            i3.push_str(&format!("bindsym $mod+e exec {}\n", plan.file_manager));
-        }
-        i3.push_str("bindsym Print exec --no-startup-id /usr/local/bin/kyokai-screenshot full\n");
-        i3.push_str("bindsym Shift+Print exec --no-startup-id /usr/local/bin/kyokai-screenshot region\n");
-        write_target("/etc/skel/.config/i3/kyokai-shared.conf", &i3)?;
+        write_target(
+            "/etc/skel/.config/i3/config",
+            &generate_i3_config(
+                plan.x11_terminal,
+                plan.wayland_fm,
+                plan.x11_launcher.unwrap_or("rofi"),
+                plan.has_polkit_gnome,
+                lang,
+            ),
+        )?;
     }
 
     Ok(())
 }
 
 fn pam_gnome_keyring_script() -> &'static str {
-    "for pf in /etc/pam.d/login /etc/pam.d/greetd /etc/pam.d/sddm /etc/pam.d/lightdm /etc/pam.d/ly /etc/pam.d/gdm-password; do\n\
+    "for pf in /etc/pam.d/login /etc/pam.d/greetd /etc/pam.d/sddm /etc/pam.d/lightdm /etc/pam.d/ly /etc/pam.d/gdm-password /etc/pam.d/cosmic-greeter; do\n\
   [ -f \"$pf\" ] || continue\n\
   grep -q 'pam_gnome_keyring.so' \"$pf\" && continue\n\
   awk 'BEGIN{a=0} /^auth[[:space:]]/ {last=NR} {lines[NR]=$0} END{\n\
@@ -1267,6 +968,7 @@ pub fn run_install(
     let disk_info = probe.disks.iter().find(|d| d.path == target.disk_path());
     let disk_pt_type = disk_info.map(|d| d.pt_type.as_str()).unwrap_or("gpt");
     let sector_size = disk_info.map(|d| d.sector_size).unwrap_or(512);
+    let install_lang = UiLang::from_code(&config.lang_code);
     let plan = resolve_desktop_plan(&config.desktop_ids);
     let chosen_dm = plan.display_manager;
     let has_gui = config.desktop_ids.iter().any(|id| id != "minimal-tty");
@@ -1280,6 +982,14 @@ pub fn run_install(
         has_gui,
         config.network_stack,
     );
+    for p in firmware_packages(config.gpu) {
+        if !pkgs.contains(&p) {
+            pkgs.push(p);
+        }
+    }
+    if has_gui && matches!(install_lang, UiLang::Ja | UiLang::Zh) && !pkgs.contains(&"wqy-microhei") {
+        pkgs.push("wqy-microhei");
+    }
     if include_lts && !pkgs.contains(&"linux-lts") {
         pkgs.push("linux-lts");
     }
@@ -1347,13 +1057,15 @@ pub fn run_install(
     } else if let Some(preferred) = &config.selected_mirror_url {
         let mut list = vec![kyokai_installer::RankedMirror {
             url: preferred.clone(),
-            speed_bps: config.selected_mirror_speed_bps.unwrap_or(0),
+            speed_bps: 0,
+            latency_ms: config.selected_mirror_latency_ms.unwrap_or(0),
         }];
         for fallback in kyokai_installer::DEFAULT_MIRRORS.iter().take(5) {
             if *fallback != preferred {
                 list.push(kyokai_installer::RankedMirror {
                     url: (*fallback).to_string(),
                     speed_bps: 0,
+                    latency_ms: 0,
                 });
             }
         }
@@ -1370,7 +1082,7 @@ pub fn run_install(
             append_install_log(&format!(
                 "Top mirror: {} ({})",
                 top[0].url,
-                crate::mirror::format_speed(top[0].speed_bps)
+                format_latency(top[0].latency_ms)
             ));
         }
     }
@@ -1460,9 +1172,9 @@ pub fn run_install(
                 config.hostname.trim()
             ),
         )?;
-        write_target("/etc/locale.gen", "en_US.UTF-8 UTF-8\n")?;
-        write_target("/etc/locale.conf", "LANG=en_US.UTF-8\n")?;
-        write_target("/etc/vconsole.conf", "KEYMAP=us\n")?;
+        write_target("/etc/locale.gen", locale_gen_for(install_lang))?;
+        write_target("/etc/locale.conf", locale_conf_for(install_lang))?;
+        write_target("/etc/vconsole.conf", vconsole_conf_for(install_lang))?;
         write_target("/usr/share/kyokai/os-release", TPL_OS_RELEASE)?;
         write_target("/usr/share/kyokai/lsb-release", TPL_LSB_RELEASE)?;
         write_target("/usr/share/kyokai/issue", TPL_ISSUE)?;
@@ -1484,15 +1196,8 @@ pub fn run_install(
             write_target("/etc/pacman.d/mirrorlist", &ranked_mirrorlist)?;
         }
         let nft_conf = if config.enable_storage {
-            let mut out = String::new();
-            for line in TPL_NFTABLES_CONF.lines() {
-                out.push_str(line);
-                out.push('\n');
-                if line.contains("udp dport 546 accept") {
-                    out.push_str("        ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } tcp dport 8090 accept\n");
-                }
-            }
-            out
+            patch_nftables_storage_rule(TPL_NFTABLES_CONF, true)
+                .unwrap_or_else(|| TPL_NFTABLES_CONF.to_string())
         } else {
             TPL_NFTABLES_CONF.to_string()
         };
@@ -1561,7 +1266,19 @@ pub fn run_install(
         write_target("/etc/profile.d/kyokai-fastfetch.sh", TPL_FASTFETCH_PROFILE)?;
         write_target(
             "/etc/skel/.bashrc",
-            "export PATH=\"$HOME/.local/bin:$PATH\"\nalias clean='sudo kyokai-clean'\nalias snap='sudo kyokai-ctl snapshot-list'\n[ -r /etc/profile.d/kyokai-fastfetch.sh ] && . /etc/profile.d/kyokai-fastfetch.sh\nif [ -t 1 ] && [ -x /usr/local/bin/kyokai-welcome ]; then\n    /usr/local/bin/kyokai-welcome --once\nfi\n",
+            concat!(
+                "[[ $- != *i* ]] && return\n",
+                "alias ls='ls --color=auto'\n",
+                "alias grep='grep --color=auto'\n",
+                "PS1='[\\u@\\h \\W]\\$ '\n",
+                "export PATH=\"$HOME/.local/bin:$PATH\"\n",
+                "alias clean='sudo kyokai-clean'\n",
+                "alias snap='sudo kyokai-ctl snapshot-list'\n",
+                "[ -r /etc/profile.d/kyokai-fastfetch.sh ] && . /etc/profile.d/kyokai-fastfetch.sh\n",
+                "if [ -t 1 ] && [ -x /usr/local/bin/kyokai-welcome ]; then\n",
+                "    /usr/local/bin/kyokai-welcome --once\n",
+                "fi\n"
+            ),
         )?;
         write_target(
             "/etc/profile.d/kyokai-welcome.sh",
@@ -1575,7 +1292,7 @@ pub fn run_install(
             "/etc/pacman.d/hooks/80-kyokai-bootspace.hook",
             TPL_BOOTSPACE_HOOK,
         )?;
-        write_target("/etc/pacman.d/hooks/90-kyokai-limine.hook", TPL_LIMINE_HOOK)?;
+        write_target("/etc/pacman.d/hooks/99-kyokai-limine.hook", TPL_LIMINE_HOOK)?;
         write_target(
             "/etc/pacman.d/hooks/95-kyokai-paccache.hook",
             TPL_PACCACHE_HOOK,
@@ -1585,15 +1302,13 @@ pub fn run_install(
             TPL_OS_RELEASE_HOOK,
         )?;
         write_desktop_configs(config, &plan)?;
-        if config.enable_storage {
-            write_target(
-                "/etc/systemd/system/kyokai-storage.service",
-                &format!(
-                    "[Unit]\nDescription=KyokaiLinux local Wi-Fi storage\nAfter=network-online.target\n\n[Service]\nType=simple\nUser={user}\nExecStart=/usr/local/bin/kyokai-storage serve --dir /srv/kyokai-storage --port 8090\nRestart=on-failure\nNoNewPrivileges=yes\nPrivateTmp=yes\nProtectSystem=strict\nReadWritePaths=/srv/kyokai-storage\n\n[Install]\nWantedBy=multi-user.target\n",
-                    user = config.username.trim()
-                ),
-            )?;
-        }
+        write_target(
+            "/etc/systemd/system/kyokai-storage.service",
+            &format!(
+                "[Unit]\nDescription=KyokaiLinux local Wi-Fi storage\nAfter=network-online.target\n\n[Service]\nType=simple\nUser={user}\nExecStart=/usr/local/bin/kyokai-storage serve --dir /srv/kyokai-storage --port 8090\nRestart=on-failure\nNoNewPrivileges=yes\nPrivateTmp=yes\nProtectSystem=strict\nReadWritePaths=/srv/kyokai-storage\n\n[Install]\nWantedBy=multi-user.target\n",
+                user = config.username.trim()
+            ),
+        )?;
         write_target(
             "/etc/systemd/system/kyokai-btrfs-scrub.service",
             TPL_SCRUB_SVC,
@@ -1627,6 +1342,12 @@ pub fn run_install(
                 "/etc/greetd/config.toml",
                 &generate_greetd_config(plan.greetd_cmd),
             )?;
+            if vconsole_conf_for(install_lang).contains("FONT=") {
+                write_target(
+                    "/etc/systemd/system/greetd.service.d/10-kyokai-font.conf",
+                    "[Unit]\nWants=systemd-vconsole-setup.service\nAfter=systemd-vconsole-setup.service\n",
+                )?;
+            }
         }
         let self_ctl = Path::new("/usr/local/bin/kyokai-ctl")
             .canonicalize()
@@ -1666,9 +1387,25 @@ pub fn run_install(
     } else {
         if use_cachyos && !cachyos_pkgs.is_empty() {
             step("Installing CachyOS kernel packages".to_string());
-            let key_script =
-                "pacman-key --recv-keys F3B607488DB35A47 --keyserver keyserver.ubuntu.com\n\
-pacman-key --lsign-key F3B607488DB35A47\n";
+            let key_script = concat!(
+                "KEY_OK=0\n",
+                "for ks in keyserver.ubuntu.com hkps://keyserver.ubuntu.com:443 keys.openpgp.org keyserver.pgp.com; do\n",
+                "  if pacman-key --recv-keys F3B607488DB35A47 --keyserver \"$ks\"; then\n",
+                "    KEY_OK=1\n",
+                "    break\n",
+                "  fi\n",
+                "done\n",
+                "if [ \"$KEY_OK\" -eq 0 ] && command -v curl >/dev/null 2>&1; then\n",
+                "  if curl -fsSL --max-time 15 \"https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF3B607488DB35A47\" -o /tmp/cachyos.asc; then\n",
+                "    if pacman-key --add /tmp/cachyos.asc && pacman-key --finger F3B607488DB35A47 >/dev/null 2>&1; then\n",
+                "      KEY_OK=1\n",
+                "    fi\n",
+                "    rm -f /tmp/cachyos.asc\n",
+                "  fi\n",
+                "fi\n",
+                "[ \"$KEY_OK\" -eq 1 ] || exit 1\n",
+                "pacman-key --lsign-key F3B607488DB35A47\n"
+            );
             chroot_cmd(key_script)?;
             let mut cargs = vec![MOUNT_ROOT, "pacman", "-Syu", "--noconfirm"];
             cargs.extend(cachyos_pkgs.iter().copied());
@@ -1700,6 +1437,7 @@ pacman-key --lsign-key F3B607488DB35A47\n";
 hwclock --systohc\n\
 locale-gen\n\
 mkinitcpio -P\n\
+/usr/local/bin/kyokai-ctl limine-sync\n\
 KYOKAI_GROUPS=\"wheel,audio,video,input,storage\"\n\
 getent group network >/dev/null 2>&1 && KYOKAI_GROUPS=\"$KYOKAI_GROUPS,network\"\n\
 useradd -m -G \"$KYOKAI_GROUPS\" -s /bin/bash {user}\n\
@@ -1716,13 +1454,19 @@ systemctl enable fstrim.timer\n\
 systemctl enable kyokai-btrfs-scrub.timer\n\
 systemctl enable kyokai-btrfs-balance.timer\n\
 systemctl enable kyokai-cleanup.timer\n\
-systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.service\n",
+mkdir -p /srv/kyokai-storage\n\
+chown {user}:{user} /srv/kyokai-storage\n",
             tz = config.timezone,
             user = config.username.trim(),
             net_script = net_script,
         );
         if has_gui {
-            chroot_script.push_str(pam_gnome_keyring_script());
+            chroot_script.push_str(
+                "systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.service\n",
+            );
+            if plan.needs_shared_keyring {
+                chroot_script.push_str(pam_gnome_keyring_script());
+            }
             chroot_script.push_str(&format!(
                 "su - {user} -c 'xdg-user-dirs-update' 2>/dev/null || true\n",
                 user = config.username.trim()
@@ -1741,7 +1485,7 @@ systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.se
         }
         if config.enable_storage {
             chroot_script.push_str(&format!(
-                "mkdir -p /srv/kyokai-storage\nchown -R {u}:{u} /srv/kyokai-storage\nln -sfn /srv/kyokai-storage /home/{u}/Storage\nchown -h {u}:{u} /home/{u}/Storage\nsystemctl enable kyokai-storage.service\n",
+                "ln -sfn /srv/kyokai-storage /home/{u}/Storage\nchown -h {u}:{u} /home/{u}/Storage\nsystemctl enable kyokai-storage.service\n",
                 u = config.username.trim()
             ));
         }
@@ -1776,7 +1520,7 @@ systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.se
     if dry_run {
         thread::sleep(Duration::from_millis(200));
     } else {
-        install_limine(config, &storage)?;
+        install_limine(config, &storage, step)?;
     }
 
     check_cancel(&cancel)?;
@@ -1802,7 +1546,9 @@ systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.se
             }
         }
         if !umount_errs.is_empty() {
-            append_install_log(&format!("Warning: unmount failed: {}", umount_errs.join(", ")));
+            let msg = format!("Warning: unmount failed: {}", umount_errs.join(", "));
+            append_install_log(&msg);
+            step(msg);
         }
     }
     rollback.clear_committed();
@@ -1820,7 +1566,11 @@ systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.se
     Ok(())
 }
 
-fn install_limine(config: &InstallConfig, storage: &PreparedStorage) -> Result<(), String> {
+fn install_limine(
+    config: &InstallConfig,
+    storage: &PreparedStorage,
+    step: &mut dyn FnMut(String),
+) -> Result<(), String> {
     let limine_efi_src = Path::new(MOUNT_ROOT).join("usr/share/limine/BOOTX64.EFI");
     let limine_sys_src = Path::new(MOUNT_ROOT).join("usr/share/limine/limine-bios.sys");
     if config.firmware == FirmwareMode::Uefi {
@@ -1845,7 +1595,7 @@ fn install_limine(config: &InstallConfig, storage: &PreparedStorage) -> Result<(
             "Registering UEFI entry for {} on {} part {}",
             OS_NAME, storage.disk_path, part_str
         ));
-        let _ = Command::new("efibootmgr")
+        match Command::new("efibootmgr")
             .args([
                 "--create",
                 "--disk",
@@ -1858,7 +1608,25 @@ fn install_limine(config: &InstallConfig, storage: &PreparedStorage) -> Result<(
                 loader_path,
                 "--unicode",
             ])
-            .output();
+            .output()
+        {
+            Ok(out) if out.status.success() => {}
+            Ok(out) => {
+                let err_txt = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                let warn = format!(
+                    "Warning: efibootmgr failed ({}): {}",
+                    out.status,
+                    if err_txt.is_empty() { "unknown error" } else { &err_txt }
+                );
+                append_install_log(&warn);
+                step(warn);
+            }
+            Err(e) => {
+                let warn = format!("Warning: efibootmgr could not run: {}", e);
+                append_install_log(&warn);
+                step(warn);
+            }
+        }
     } else {
         let boot_limine = Path::new(MOUNT_ROOT).join("boot/limine");
         fs::create_dir_all(&boot_limine)

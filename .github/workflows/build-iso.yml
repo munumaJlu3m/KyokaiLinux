@@ -43,6 +43,8 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/out"
           chown -R builder:builder "$GITHUB_WORKSPACE/out" "$GITHUB_WORKSPACE/repo" "$GITHUB_WORKSPACE/installer/target"
           su - builder -c "cd '$GITHUB_WORKSPACE' && bash scripts/build-repo.sh"
+      - name: Build kyokai-update release assets
+        run: bash scripts/build-release-assets.sh
       - name: Upload ISO and repo artifacts
         uses: actions/upload-artifact@v5
         with:
@@ -50,6 +52,9 @@ jobs:
           path: |
             out/*.iso
             out/*.sha256
+            out/kyokai-ctl
+            out/kyokai-configs.tar.gz
+            out/kyokai-version.txt
             out/repo/**
       - name: Publish GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
@@ -58,3 +63,6 @@ jobs:
           files: |
             out/*.iso
             out/*.sha256
+            out/kyokai-ctl
+            out/kyokai-configs.tar.gz
+            out/kyokai-version.txt

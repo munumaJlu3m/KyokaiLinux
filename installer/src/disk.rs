@@ -571,6 +571,9 @@ pub fn prepare_storage(
             let bp = efi_partition
                 .clone()
                 .ok_or_else(|| "Limine requires a FAT32 boot/ESP partition".to_string())?;
+            if *format_efi && windows_esp.as_deref() == Some(bp.as_str()) {
+                return Err("Refusing to format Windows ESP partition".to_string());
+            }
             shared_esp = !*format_efi;
             (bp, root_partition.clone(), *format_efi)
         }

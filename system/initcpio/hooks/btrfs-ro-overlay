@@ -6,5 +6,18 @@ run_latehook() {
         mkdir -p /run/kyokai-ovl/upper /run/kyokai-ovl/work
         mount --move /new_root /run/kyokai-ro
         mount -t overlay -o lowerdir=/run/kyokai-ro,upperdir=/run/kyokai-ovl/upper,workdir=/run/kyokai-ovl/work overlay /new_root
+        if [ -f /new_root/etc/fstab ]; then
+            while IFS= read -r _line || [ -n "$_line" ]; do
+                case "$_line" in
+                    \#*|"") printf '%s\n' "$_line" ;;
+                    *)
+                        set -f
+                        set -- $_line
+                        set +f
+                        [ "${2:-}" = "/" ] || printf '%s\n' "$_line"
+                        ;;
+                esac
+            done < /new_root/etc/fstab > /new_root/etc/fstab.kyokai-ovl && mv /new_root/etc/fstab.kyokai-ovl /new_root/etc/fstab
+        fi
     fi
 }

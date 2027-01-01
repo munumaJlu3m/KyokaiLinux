@@ -3,7 +3,8 @@ mod kyokai_storage;
 
 use kyokai_installer::{
     BootMeta, DEFAULT_MIRRORS, KYOKAI_ALIASES, KernelBootEntry, MAX_LIMINE_SNAPSHOTS,
-    SnapshotRef, format_speed, is_root, parse_curl_speed, render_limine_conf, scan_boot_kernels,
+    SnapshotRef, format_latency, is_root, parse_curl_ping_ms, render_limine_conf,
+    scan_boot_kernels,
 };
 use std::env;
 use std::fs;
@@ -22,6 +23,10 @@ const DISCORD_INFO: &str = "https://github.com/munumaJlu3m/KyokaiLinux#community
 const MIN_BOOT_FREE_BYTES: u64 = 60 * 1024 * 1024;
 const KYOKAI_REPO_DB: &str = "https://munumajlu3m.github.io/KyokaiLinux/repo/x86_64/kyokai.db";
 const ARCH_NEWS_URL: &str = "https://archlinux.org/feeds/news/";
+const KYOKAI_RELEASE_BASE: &str =
+    "https://github.com/munumaJlu3m/KyokaiLinux/releases/latest/download";
+const MANAGED_HASHES_PATH: &str = "/var/lib/kyokai/managed-hashes.txt";
+const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn out_str(s: &str) {
     let mut stdout = io::stdout().lock();
@@ -191,9 +196,9 @@ fn cmd_welcome(once: bool) -> Result<(), String> {
     outln!("    kyokai-limine              scan kernels + 1-2 snapshots");
     outln!("    kyokai-balance             smart balance (only <20% free)");
     outln!("    kyokai-nodatacow <dir>     disable CoW for VMs/DBs/torrents");
-    outln!("    kyokai-storage [pack|unpack] local Wi-Fi storage & transfer");
+    outln!("    kyokai-storage [status|token|pack|unpack] local Wi-Fi storage & transfer");
     outln!("    kyokai-screenshot [region] capture screen to clipboard");
-    outln!("    kyokai-update              update configs from GitHub");
+    outln!("    kyokai-update [--check]    update kyokai-* & configs from GitHub");
     outln!();
     if once {
         mark_welcomed();
@@ -220,11 +225,90 @@ fn cmd_welcome_desktop() -> Result<(), String> {
     Ok(())
 }
 
+fn copy_if_changed(src: &Path, dst: &Path) -> Result<bool, String> {
+    let src_bytes = fs::read(src).map_err(|e| format!("Failed to read {}: {}", src.display(), e))?;
+    if fs::read(dst).ok().as_deref() == Some(src_bytes.as_slice()) {
+        return Ok(false);
+    }
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create {}: {}", parent.display(), e))?;
+    }
+    let tmp = dst.with_extension("kyokai-tmp");
+    fs::write(&tmp, src_bytes).map_err(|e| format!("Failed to write {}: {}", tmp.display(), e))?;
+    fs::rename(&tmp, dst).map_err(|e| format!("Failed to replace {}: {}", dst.display(), e))?;
+    Ok(true)
+}
+
+fn sync_limine_binary(force_bios_install: bool) -> Result<(), String> {
+    if !is_root() {
+        return Ok(());
+    }
+    if Path::new("/sys/firmware/efi/fw_platform_size").exists() {
+        let src = Path::new("/usr/share/limine/BOOTX64.EFI");
+        if !src.is_file() {
+            return Ok(());
+        }
+        let shared = Path::new("/boot/EFI/kyokai/BOOTX64.EFI");
+        let fallback = Path::new("/boot/EFI/BOOT/BOOTX64.EFI");
+        let dst = if shared.exists() {
+            shared
+        } else if fallback.exists() {
+            fallback
+        } else {
+            return Ok(());
+        };
+        if copy_if_changed(src, dst)? {
+            println!("Updated Limine UEFI binary: {}", dst.display());
+        }
+    } else {
+        let src = Path::new("/usr/share/limine/limine-bios.sys");
+        if !src.is_file() {
+            return Ok(());
+        }
+        let dst = Path::new("/boot/limine/limine-bios.sys");
+        let changed = copy_if_changed(src, dst)?;
+        if changed {
+            println!("Updated Limine BIOS sys file: {}", dst.display());
+        }
+        if (changed || force_bios_install)
+            && let Ok(out) = Command::new("findmnt")
+                .args(["-n", "-o", "SOURCE", "/boot"])
+                .output()
+        {
+            let boot_part = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if boot_part.starts_with("/dev/")
+                && let Ok(pk_out) = Command::new("lsblk")
+                    .args(["-n", "-o", "PKNAME", &boot_part])
+                    .output()
+            {
+                let pk = String::from_utf8_lossy(&pk_out.stdout).trim().to_string();
+                if !pk.is_empty() {
+                    let disk = format!("/dev/{}", pk);
+                    let status = Command::new("limine")
+                        .args(["bios-install", &disk])
+                        .status()
+                        .map_err(|e| format!("Failed to run limine bios-install: {}", e))?;
+                    if !status.success() {
+                        return Err(format!("limine bios-install failed on {}", disk));
+                    }
+                    println!("Reinstalled Limine BIOS stage on {}", disk);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn cmd_limine_sync() -> Result<(), String> {
     let raw = fs::read_to_string(BOOT_META_PATH)
         .map_err(|e| format!("Failed to read {}: {}", BOOT_META_PATH, e))?;
     let meta: BootMeta = serde_json::from_str(&raw)
         .map_err(|e| format!("Failed to parse {}: {}", BOOT_META_PATH, e))?;
+    let _ = sync_limine_binary(false).map_err(|e| {
+        eprintln!("warning: {}", e);
+        e
+    });
     let kernels = scan_boot_kernels(Path::new("/boot"));
     let snaps = if meta.enable_snapper {
         latest_snapshots(Path::new("/.snapshots"), MAX_LIMINE_SNAPSHOTS, &kernels)
@@ -338,6 +422,9 @@ fn cmd_boot_repair() -> Result<(), String> {
         }
     } else {
         println!("Legacy BIOS system detected; skipping efibootmgr.");
+        if let Err(e) = sync_limine_binary(true) {
+            eprintln!("Warning: {}", e);
+        }
     }
     cmd_limine_sync()
 }
@@ -493,35 +580,12 @@ fn cmd_rank_mirrors() -> Result<(), String> {
         .into_iter()
         .map(|m| {
             thread::spawn(move || {
-                let extra_url =
-                    m.replace("$repo", "extra").replace("$arch", "x86_64") + "/extra.db";
+                let core_url =
+                    m.replace("$repo", "core").replace("$arch", "x86_64") + "/core.db";
                 let out = Command::new("curl")
                     .args([
                         "-sL",
-                        "-r",
-                        "0-2097151",
-                        "--max-time",
-                        "4",
-                        "--connect-timeout",
-                        "2",
-                        "-o",
-                        "/dev/null",
-                        "-w",
-                        "%{http_code} %{speed_download}",
-                        &extra_url,
-                    ])
-                    .output()
-                    .ok()?;
-                if out.status.success()
-                    && let Some(speed) = parse_curl_speed(&String::from_utf8_lossy(&out.stdout))
-                {
-                    return Some((speed, m));
-                }
-                let core_url =
-                    m.replace("$repo", "core").replace("$arch", "x86_64") + "/core.db";
-                let fallback = Command::new("curl")
-                    .args([
-                        "-sL",
+                        "-I",
                         "--max-time",
                         "3",
                         "--connect-timeout",
@@ -529,16 +593,40 @@ fn cmd_rank_mirrors() -> Result<(), String> {
                         "-o",
                         "/dev/null",
                         "-w",
-                        "%{http_code} %{speed_download}",
+                        "%{http_code} %{time_starttransfer}",
                         &core_url,
+                    ])
+                    .output()
+                    .ok()?;
+                if out.status.success()
+                    && let Some(ms) = parse_curl_ping_ms(&String::from_utf8_lossy(&out.stdout))
+                {
+                    return Some((ms, m));
+                }
+                let extra_url =
+                    m.replace("$repo", "extra").replace("$arch", "x86_64") + "/extra.db";
+                let fallback = Command::new("curl")
+                    .args([
+                        "-sL",
+                        "-r",
+                        "0-1023",
+                        "--max-time",
+                        "3",
+                        "--connect-timeout",
+                        "2",
+                        "-o",
+                        "/dev/null",
+                        "-w",
+                        "%{http_code} %{time_starttransfer}",
+                        &extra_url,
                     ])
                     .output()
                     .ok()?;
                 if !fallback.status.success() {
                     return None;
                 }
-                let speed = parse_curl_speed(&String::from_utf8_lossy(&fallback.stdout))?;
-                Some((speed, m))
+                let ms = parse_curl_ping_ms(&String::from_utf8_lossy(&fallback.stdout))?;
+                Some((ms, m))
             })
         })
         .collect();
@@ -551,11 +639,11 @@ fn cmd_rank_mirrors() -> Result<(), String> {
     if ranked.is_empty() {
         return Err("No reachable mirrors found".to_string());
     }
-    ranked.sort_by_key(|a| std::cmp::Reverse(a.0));
+    ranked.sort_by_key(|a| a.0);
     ranked.truncate(5);
     let mut out = String::new();
-    for (bps, url) in &ranked {
-        println!("  {} :: {}", format_speed(*bps), url);
+    for (ms, url) in &ranked {
+        println!("  {} :: {}", format_latency(*ms), url);
         out.push_str(&format!("Server = {}\n", url));
     }
     let tmp = "/etc/pacman.d/.mirrorlist.kyokai-tmp";
@@ -815,29 +903,70 @@ fn find_btrfs_root_device() -> Option<String> {
     None
 }
 
+fn list_module_dirs(mod_dir: &Path) -> std::collections::BTreeSet<String> {
+    let mut set = std::collections::BTreeSet::new();
+    let Ok(rd) = fs::read_dir(mod_dir) else {
+        return set;
+    };
+    for e in rd.flatten() {
+        if let Ok(meta) = e.metadata()
+            && meta.is_dir()
+        {
+            set.insert(e.file_name().to_string_lossy().to_string());
+        }
+    }
+    set
+}
+
+fn is_subvol_mounted(mountinfo: &str, name: &str) -> bool {
+    let needle_eq = format!("subvol=/{}", name);
+    let needle_plain = format!("subvol={}", name);
+    mountinfo.lines().any(|line| {
+        line.split([',', ' '])
+            .any(|tok| tok == needle_eq || tok == needle_plain)
+    })
+}
+
 fn prune_old_broken_subvols(top_mnt: &Path, keep: usize) {
     let Ok(entries) = fs::read_dir(top_mnt) else {
         return;
     };
-    let mut broken: Vec<PathBuf> = entries
+    let mountinfo = fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+    let mut broken: Vec<(String, PathBuf)> = entries
         .flatten()
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().to_string();
-            if name.starts_with("@.broken-") {
-                Some(e.path())
+            if name.starts_with("@.broken-") && !is_subvol_mounted(&mountinfo, &name) {
+                Some((name, e.path()))
             } else {
                 None
             }
         })
         .collect();
-    broken.sort();
+    broken.sort_by(|a, b| a.0.cmp(&b.0));
     while broken.len() > keep {
-        let old = broken.remove(0);
+        let (_, old) = broken.remove(0);
         println!("Pruning old backup subvolume {}", old.display());
         let _ = Command::new("btrfs")
             .args(["subvolume", "delete", &old.to_string_lossy()])
             .status();
     }
+}
+
+fn format_module_mismatch_warning(
+    snap_mods: &std::collections::BTreeSet<String>,
+    live_mods: &std::collections::BTreeSet<String>,
+) -> Option<String> {
+    if snap_mods.is_empty() || live_mods.is_empty() || snap_mods == live_mods {
+        return None;
+    }
+    let s_list: Vec<&str> = snap_mods.iter().map(String::as_str).collect();
+    let l_list: Vec<&str> = live_mods.iter().map(String::as_str).collect();
+    Some(format!(
+        "WARNING: /boot is FAT32 and not snapshotted.\n  Snapshot modules : {}\n  Current modules  : {}\n  If reboot fails to load modules, boot live USB, mount @ and /boot, then run:\n    arch-chroot /mnt pacman -S <kernel-pkg> && arch-chroot /mnt mkinitcpio -P && arch-chroot /mnt kyokai-limine",
+        s_list.join(", "),
+        l_list.join(", ")
+    ))
 }
 
 fn cmd_rollback(num_str: Option<&str>) -> Result<(), String> {
@@ -854,6 +983,9 @@ fn cmd_rollback(num_str: Option<&str>) -> Result<(), String> {
     }
     let root_dev =
         find_btrfs_root_device().ok_or_else(|| "Could not detect Btrfs root block device".to_string())?;
+    let snap_mods = list_module_dirs(Path::new(&snap_src).join("usr/lib/modules").as_path());
+    let live_mods = list_module_dirs(Path::new("/usr/lib/modules"));
+    let mismatch_warn = format_module_mismatch_warning(&snap_mods, &live_mods);
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -903,6 +1035,9 @@ fn cmd_rollback(num_str: Option<&str>) -> Result<(), String> {
         "Promoted snapshot #{} to @ (previous @ kept at @.broken-{}, max 2 kept). Reboot now.",
         num, ts
     );
+    if let Some(warn) = mismatch_warn {
+        eprintln!("{}", warn);
+    }
     Ok(())
 }
 
@@ -1101,7 +1236,7 @@ fn check_keyring_age_days() -> Option<u64> {
 }
 
 fn cmd_doctor() -> Result<(), String> {
-    outln!("KyokaiLinux doctor (1.1.4)");
+    outln!("KyokaiLinux doctor ({})", CURRENT_VERSION);
     outln!("──────────────────────────");
     let boot_readable = boot_is_readable();
     let kernels = if boot_readable {
@@ -1335,29 +1470,148 @@ fn cmd_fastfetch(extra_args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn is_user_managed_config(dst: &str) -> bool {
+fn unit_service_user(unit_path: &Path) -> Option<String> {
+    let raw = fs::read_to_string(unit_path).ok()?;
+    for line in raw.lines() {
+        if let Some(u) = line.trim().strip_prefix("User=") {
+            let trimmed = u.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn parse_sha256_manifest(raw: &str, file_name: &str) -> Option<String> {
+    for line in raw.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(hash) = parts.next() else {
+            continue;
+        };
+        let Some(name) = parts.next() else {
+            continue;
+        };
+        let clean_name = name.trim_start_matches('*').trim_start_matches("./");
+        if clean_name == file_name
+            && hash.len() == 64
+            && hash.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Some(hash.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+fn sha256_of_file(path: &Path) -> Result<String, String> {
+    let out = Command::new("sha256sum")
+        .arg(path)
+        .output()
+        .map_err(|e| format!("Failed to run sha256sum: {}", e))?;
+    if !out.status.success() {
+        return Err(format!("sha256sum failed on {}", path.display()));
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let hash = text
+        .split_whitespace()
+        .next()
+        .ok_or_else(|| format!("Unexpected sha256sum output for {}", path.display()))?;
+    Ok(hash.to_ascii_lowercase())
+}
+
+fn load_managed_hashes(path: &Path) -> std::collections::BTreeMap<String, String> {
+    let mut map = std::collections::BTreeMap::new();
+    let Ok(raw) = fs::read_to_string(path) else {
+        return map;
+    };
+    for line in raw.lines() {
+        let mut parts = line.split_whitespace();
+        if let (Some(hash), Some(dst)) = (parts.next(), parts.next())
+            && hash.len() == 64
+        {
+            map.insert(dst.to_string(), hash.to_ascii_lowercase());
+        }
+    }
+    map
+}
+
+fn save_managed_hashes(
+    path: &Path,
+    map: &std::collections::BTreeMap<String, String>,
+) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create {}: {}", parent.display(), e))?;
+    }
+    let mut out = String::new();
+    for (dst, hash) in map {
+        out.push_str(&format!("{}  {}\n", hash, dst));
+    }
+    fs::write(path, out).map_err(|e| format!("Failed to write {}: {}", path.display(), e))
+}
+
+fn is_legacy_user_config(dst: &str) -> bool {
     matches!(
         dst,
         "/etc/nftables.conf"
+            | "/etc/default/earlyoom"
             | "/etc/NetworkManager/conf.d/30-kyokai-mac-rand.conf"
             | "/etc/iwd/main.conf"
-            | "/etc/default/earlyoom"
     )
 }
 
-fn cmd_update() -> Result<(), String> {
-    if !is_root() {
-        return Err("Run as root: sudo kyokai-update".to_string());
+fn curl_download(url: &str, dst: &Path) -> Result<(), String> {
+    let status = Command::new("curl")
+        .args(["-fsSL", "--max-time", "30", "-o"])
+        .arg(dst)
+        .arg(url)
+        .status()
+        .map_err(|e| format!("Failed to run curl: {}", e))?;
+    if !status.success() {
+        return Err(format!("Download failed: {}", url));
     }
+    Ok(())
+}
+
+fn cmd_update(check_only: bool) -> Result<(), String> {
     let owned_by_pacman = Command::new("pacman")
         .args(["-Qq", "kyokai-core"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .status()
         .map(|s| s.success())
         .unwrap_or(false);
     if owned_by_pacman {
         return Err("kyokai-core is managed by pacman. Run 'sudo pacman -Syu' instead of kyokai-update.".to_string());
     }
-    let raw_base = "https://raw.githubusercontent.com/munumaJlu3m/KyokaiLinux/main";
+    if check_only {
+        let out = Command::new("curl")
+            .args([
+                "-fsSL",
+                "--max-time",
+                "10",
+                &format!("{}/kyokai-version.txt", KYOKAI_RELEASE_BASE),
+            ])
+            .output()
+            .map_err(|e| format!("Failed to run curl: {}", e))?;
+        if !out.status.success() {
+            return Err("Could not reach GitHub releases".to_string());
+        }
+        let remote = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if remote == CURRENT_VERSION {
+            outln!("KyokaiLinux is up to date ({}).", CURRENT_VERSION);
+        } else {
+            outln!(
+                "Update available: {} -> {} (run: sudo kyokai-update)",
+                CURRENT_VERSION,
+                remote
+            );
+        }
+        return Ok(());
+    }
+    if !is_root() {
+        return Err("Run as root: sudo kyokai-update".to_string());
+    }
     let targets = [
         ("system/os-release", "/usr/share/kyokai/os-release"),
         ("system/fastfetch/config.jsonc", "/etc/fastfetch/config.jsonc"),
@@ -1372,7 +1626,7 @@ fn cmd_update() -> Result<(), String> {
         ("system/initcpio/install/btrfs-ro-overlay", "/etc/initcpio/install/btrfs-ro-overlay"),
         ("system/initcpio/hooks/btrfs-ro-overlay", "/etc/initcpio/hooks/btrfs-ro-overlay"),
         ("system/pacman.d/hooks/80-kyokai-bootspace.hook", "/etc/pacman.d/hooks/80-kyokai-bootspace.hook"),
-        ("system/pacman.d/hooks/90-kyokai-limine.hook", "/etc/pacman.d/hooks/90-kyokai-limine.hook"),
+        ("system/pacman.d/hooks/99-kyokai-limine.hook", "/etc/pacman.d/hooks/99-kyokai-limine.hook"),
         ("system/pacman.d/hooks/95-kyokai-paccache.hook", "/etc/pacman.d/hooks/95-kyokai-paccache.hook"),
         ("system/pacman.d/hooks/96-kyokai-os-release.hook", "/etc/pacman.d/hooks/96-kyokai-os-release.hook"),
         ("system/sysctl.d/99-kyokai.conf", "/etc/sysctl.d/99-kyokai.conf"),
@@ -1394,85 +1648,182 @@ fn cmd_update() -> Result<(), String> {
         ("system/systemd/timers/kyokai-cleanup.service", "/etc/systemd/system/kyokai-cleanup.service"),
         ("system/systemd/timers/kyokai-cleanup.timer", "/etc/systemd/system/kyokai-cleanup.timer"),
     ];
-    backup_configs_before_update(&targets);
-    let mut updated = 0usize;
-    let mut preserved = 0usize;
-    let mut failed = 0usize;
-    let mut nftables_changed = false;
-    let mut earlyoom_changed = false;
-    let mut os_release_changed = false;
-    println!("Updating KyokaiLinux configs from GitHub main over HTTPS (unsigned; review .kyokainew files)...");
-    for (rel, dst) in targets {
-        let url = format!("{}/{}", raw_base, rel);
-        let tmp = format!("{}.kyokai-tmp", dst);
-        if let Some(parent) = Path::new(dst).parent() {
-            let _ = fs::create_dir_all(parent);
+    let stage = PathBuf::from(format!("/tmp/kyokai-update-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&stage);
+    fs::create_dir_all(&stage).map_err(|e| format!("Failed to create {}: {}", stage.display(), e))?;
+    let res = (|| -> Result<(), String> {
+        let ver_path = stage.join("kyokai-version.txt");
+        let man_path = stage.join("kyokai-update-manifest.sha256");
+        let ctl_path = stage.join("kyokai-ctl");
+        let cfg_arc = stage.join("kyokai-configs.tar.gz");
+        let cfg_dir = stage.join("cfg");
+        curl_download(&format!("{}/kyokai-version.txt", KYOKAI_RELEASE_BASE), &ver_path)?;
+        let remote_ver = fs::read_to_string(&ver_path)
+            .map_err(|e| format!("Failed to read version: {}", e))?
+            .trim()
+            .to_string();
+        println!(
+            "Updating KyokaiLinux {} -> {} from GitHub Releases (HTTPS + SHA-256)...",
+            CURRENT_VERSION, remote_ver
+        );
+        curl_download(
+            &format!("{}/kyokai-update-manifest.sha256", KYOKAI_RELEASE_BASE),
+            &man_path,
+        )?;
+        let manifest = fs::read_to_string(&man_path)
+            .map_err(|e| format!("Failed to read manifest: {}", e))?;
+        let exp_ctl = parse_sha256_manifest(&manifest, "kyokai-ctl")
+            .ok_or_else(|| "Manifest missing kyokai-ctl checksum".to_string())?;
+        let exp_cfg = parse_sha256_manifest(&manifest, "kyokai-configs.tar.gz")
+            .ok_or_else(|| "Manifest missing kyokai-configs.tar.gz checksum".to_string())?;
+        curl_download(&format!("{}/kyokai-ctl", KYOKAI_RELEASE_BASE), &ctl_path)?;
+        curl_download(
+            &format!("{}/kyokai-configs.tar.gz", KYOKAI_RELEASE_BASE),
+            &cfg_arc,
+        )?;
+        let got_ctl = sha256_of_file(&ctl_path)?;
+        if !kyokai_storage::constant_time_eq(&got_ctl, &exp_ctl) {
+            return Err("Checksum mismatch for kyokai-ctl; aborting without changes".to_string());
         }
-        let ok = Command::new("curl")
-            .args(["-fsSL", "--max-time", "10", "-o", &tmp, &url])
+        let got_cfg = sha256_of_file(&cfg_arc)?;
+        if !kyokai_storage::constant_time_eq(&got_cfg, &exp_cfg) {
+            return Err("Checksum mismatch for kyokai-configs.tar.gz; aborting without changes".to_string());
+        }
+        let list_out = Command::new("tar")
+            .args(["-tzf"])
+            .arg(&cfg_arc)
+            .output()
+            .map_err(|e| format!("Failed to inspect config archive: {}", e))?;
+        if !list_out.status.success() {
+            return Err("Invalid kyokai-configs.tar.gz archive".to_string());
+        }
+        kyokai_storage::validate_archive_entries(&String::from_utf8_lossy(&list_out.stdout))?;
+        fs::create_dir_all(&cfg_dir)
+            .map_err(|e| format!("Failed to create {}: {}", cfg_dir.display(), e))?;
+        let ex_ok = Command::new("tar")
+            .args(["--no-same-owner", "-xzf"])
+            .arg(&cfg_arc)
+            .arg("-C")
+            .arg(&cfg_dir)
             .status()
             .map(|s| s.success())
             .unwrap_or(false);
-        if ok {
-            let size = fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
-            if size > 0 {
-                if is_user_managed_config(dst) && Path::new(dst).exists() {
-                    let old_bytes = fs::read(dst).unwrap_or_default();
-                    let new_bytes = fs::read(&tmp).unwrap_or_default();
-                    if old_bytes == new_bytes {
-                        let _ = fs::remove_file(&tmp);
-                        preserved += 1;
-                    } else {
-                        let new_path = format!("{}.kyokainew", dst);
-                        let _ = fs::rename(&tmp, &new_path);
-                        println!("  preserved local edits: {} (upstream saved as {})", dst, new_path);
-                        preserved += 1;
-                    }
-                    continue;
-                }
-                let changed = fs::read(dst).ok().as_deref() != fs::read(&tmp).ok().as_deref();
-                if fs::rename(&tmp, dst).is_ok() {
-                    updated += 1;
-                    if changed && dst == "/etc/nftables.conf" {
-                        nftables_changed = true;
-                    } else if changed && dst == "/etc/default/earlyoom" {
-                        earlyoom_changed = true;
-                    } else if changed && dst == "/usr/share/kyokai/os-release" {
-                        os_release_changed = true;
-                    }
-                    continue;
-                }
-            }
-            let _ = fs::remove_file(&tmp);
+        if !ex_ok {
+            return Err("Failed to extract kyokai-configs.tar.gz".to_string());
         }
-        failed += 1;
-        eprintln!("  skipped: {}", rel);
-    }
-    if os_release_changed {
-        let _ = fs::copy("/usr/share/kyokai/os-release", "/usr/lib/os-release");
-    }
-    ensure_cli_symlinks();
-    let _ = Command::new("systemctl").args(["daemon-reload"]).status();
-    let _ = Command::new("sysctl").args(["--system"]).status();
-    let _ = Command::new("systemd-tmpfiles").args(["--create"]).status();
-    let _ = Command::new("udevadm").args(["control", "--reload"]).status();
-    if nftables_changed && service_state("nftables") == "active" {
-        let _ = Command::new("nft").args(["-f", "/etc/nftables.conf"]).status();
-    }
-    if earlyoom_changed && service_state("earlyoom") == "active" {
-        let _ = Command::new("systemctl").args(["restart", "earlyoom.service"]).status();
-    }
-    if Path::new(BOOT_META_PATH).exists() {
-        let _ = cmd_limine_sync();
-    }
-    println!(
-        "Updated {} file(s), {} preserved, {} skipped (backup saved in /var/lib/kyokai/).",
-        updated, preserved, failed
-    );
-    if updated == 0 && preserved == 0 && failed > 0 {
-        return Err("No files could be downloaded from GitHub".to_string());
-    }
-    Ok(())
+        let mut backup_list: Vec<(&str, &str)> = targets.to_vec();
+        backup_list.push(("kyokai-ctl", "/usr/local/bin/kyokai-ctl"));
+        backup_configs_before_update(&backup_list);
+        let hashes_path = Path::new(MANAGED_HASHES_PATH);
+        let has_prev_hashes = hashes_path.exists();
+        let mut prev_hashes = load_managed_hashes(hashes_path);
+        let mut updated = 0usize;
+        let mut unchanged = 0usize;
+        let mut preserved = 0usize;
+        let mut nftables_changed = false;
+        let mut earlyoom_changed = false;
+        let mut os_release_changed = false;
+        for (rel, dst) in targets {
+            let src = cfg_dir.join(rel);
+            if !src.is_file() {
+                continue;
+            }
+            let new_hash = sha256_of_file(&src)?;
+            let dst_path = Path::new(dst);
+            if let Some(parent) = dst_path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if !dst_path.exists() {
+                let tmp = format!("{}.kyokai-tmp", dst);
+                fs::copy(&src, &tmp)
+                    .map_err(|e| format!("Failed to write {}: {}", tmp, e))?;
+                fs::rename(&tmp, dst)
+                    .map_err(|e| format!("Failed to install {}: {}", dst, e))?;
+                prev_hashes.insert(dst.to_string(), new_hash);
+                updated += 1;
+                if dst == "/usr/share/kyokai/os-release" {
+                    os_release_changed = true;
+                }
+                continue;
+            }
+            let cur_hash = sha256_of_file(dst_path)?;
+            if cur_hash == new_hash {
+                prev_hashes.insert(dst.to_string(), new_hash);
+                unchanged += 1;
+                continue;
+            }
+            let safe_overwrite = match prev_hashes.get(dst) {
+                Some(old_h) => old_h == &cur_hash,
+                None => !has_prev_hashes && !is_legacy_user_config(dst),
+            };
+            if safe_overwrite {
+                let tmp = format!("{}.kyokai-tmp", dst);
+                fs::copy(&src, &tmp)
+                    .map_err(|e| format!("Failed to write {}: {}", tmp, e))?;
+                fs::rename(&tmp, dst)
+                    .map_err(|e| format!("Failed to replace {}: {}", dst, e))?;
+                prev_hashes.insert(dst.to_string(), new_hash);
+                updated += 1;
+                if dst == "/etc/nftables.conf" {
+                    nftables_changed = true;
+                } else if dst == "/etc/default/earlyoom" {
+                    earlyoom_changed = true;
+                } else if dst == "/usr/share/kyokai/os-release" {
+                    os_release_changed = true;
+                }
+            } else {
+                let new_path = format!("{}.kyokainew", dst);
+                let _ = fs::copy(&src, &new_path);
+                println!(
+                    "  preserved local edits: {} (upstream saved as {})",
+                    dst, new_path
+                );
+                preserved += 1;
+            }
+        }
+        let _ = save_managed_hashes(hashes_path, &prev_hashes);
+        if Path::new("/etc/pacman.d/hooks/99-kyokai-limine.hook").exists() {
+            let _ = fs::remove_file("/etc/pacman.d/hooks/90-kyokai-limine.hook");
+        }
+        let ctl_tmp = "/usr/local/bin/.kyokai-ctl.new";
+        fs::copy(&ctl_path, ctl_tmp)
+            .map_err(|e| format!("Failed to copy new kyokai-ctl: {}", e))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(ctl_tmp, fs::Permissions::from_mode(0o755));
+        }
+        fs::rename(ctl_tmp, "/usr/local/bin/kyokai-ctl")
+            .map_err(|e| format!("Failed to replace /usr/local/bin/kyokai-ctl: {}", e))?;
+        if os_release_changed {
+            let _ = fs::copy("/usr/share/kyokai/os-release", "/usr/lib/os-release");
+        }
+        ensure_cli_symlinks();
+        let _ = Command::new("systemctl").args(["daemon-reload"]).status();
+        let _ = Command::new("sysctl").args(["--system"]).status();
+        let _ = Command::new("systemd-tmpfiles").args(["--create"]).status();
+        let _ = Command::new("udevadm").args(["control", "--reload"]).status();
+        if nftables_changed && service_state("nftables") == "active" {
+            let _ = Command::new("nft").args(["-f", "/etc/nftables.conf"]).status();
+        }
+        if earlyoom_changed && service_state("earlyoom") == "active" {
+            let _ = Command::new("systemctl")
+                .args(["restart", "earlyoom.service"])
+                .status();
+        }
+        if Path::new(BOOT_META_PATH).exists() {
+            let _ = Command::new("/usr/local/bin/kyokai-ctl")
+                .arg("limine-sync")
+                .status();
+        }
+        println!(
+            "Updated KyokaiLinux to {}: kyokai-ctl replaced, {} config(s) updated, {} unchanged, {} preserved as .kyokainew (backup in /var/lib/kyokai/).",
+            remote_ver, updated, unchanged, preserved
+        );
+        Ok(())
+    })();
+    let _ = fs::remove_dir_all(&stage);
+    res
 }
 
 fn cmd_storage(args: &[String]) -> Result<(), String> {
@@ -1509,6 +1860,11 @@ fn cmd_storage(args: &[String]) -> Result<(), String> {
             outln!("{}", dir.display());
             Ok(())
         }
+        "token" => {
+            let tok = kyokai_storage::load_or_create_token(&dir)?;
+            outln!("{}", tok);
+            Ok(())
+        }
         "serve" => kyokai_storage::serve(&dir, port),
         "pack" | "export" => {
             let out_path = positional.first().map(Path::new);
@@ -1528,10 +1884,43 @@ fn cmd_storage(args: &[String]) -> Result<(), String> {
             if !is_root() {
                 return Err(format!("Run as root: sudo kyokai-storage {}", sub));
             }
+            let unit_path = Path::new("/etc/systemd/system").join(kyokai_storage::STORAGE_SERVICE);
+            if (sub == "enable" || sub == "start") && !unit_path.exists() {
+                return Err(format!(
+                    "{} is missing at {}; firewall left unchanged",
+                    kyokai_storage::STORAGE_SERVICE,
+                    unit_path.display()
+                ));
+            }
+            let mut opened_fw = false;
             if sub == "enable" || sub == "start" {
+                let existed = dir.exists();
                 fs::create_dir_all(&dir)
                     .map_err(|e| format!("Failed to create {}: {}", dir.display(), e))?;
-                kyokai_storage::update_nftables_rule(true);
+                if !existed
+                    && let Some(owner) = unit_service_user(&unit_path)
+                {
+                    let _ = Command::new("chown")
+                        .args([&format!("{}:{}", owner, owner)])
+                        .arg(&dir)
+                        .status();
+                }
+                if let Some(owner) = unit_service_user(&unit_path) {
+                    let home_dir = PathBuf::from(format!("/home/{}", owner));
+                    let link_path = home_dir.join("Storage");
+                    if home_dir.is_dir() && !link_path.exists() {
+                        #[cfg(unix)]
+                        {
+                            let _ = std::os::unix::fs::symlink(&dir, &link_path);
+                            let _ = Command::new("chown")
+                                .args(["-h", &format!("{}:{}", owner, owner)])
+                                .arg(&link_path)
+                                .status();
+                        }
+                    }
+                }
+                let _ = kyokai_storage::load_or_create_token(&dir);
+                opened_fw = kyokai_storage::update_nftables_rule(true);
             } else if sub == "disable" {
                 kyokai_storage::update_nftables_rule(false);
             }
@@ -1547,6 +1936,9 @@ fn cmd_storage(args: &[String]) -> Result<(), String> {
                 .map(|s| s.success())
                 .unwrap_or(false);
             if !ok {
+                if opened_fw && sub == "enable" {
+                    let _ = kyokai_storage::update_nftables_rule(false);
+                }
                 return Err(format!(
                     "systemctl {} failed (is {} installed?)",
                     action.join(" "),
@@ -1556,7 +1948,7 @@ fn cmd_storage(args: &[String]) -> Result<(), String> {
             out_str(&kyokai_storage::status_text(&dir, port));
             Ok(())
         }
-        _ => Err("Usage: kyokai-storage [status|path|pack|unpack|enable|disable|start|stop|serve]".to_string()),
+        _ => Err("Usage: kyokai-storage [status|path|token|pack|unpack|enable|disable|start|stop|serve]".to_string()),
     }
 }
 
@@ -1669,7 +2061,7 @@ fn main() -> ExitCode {
         Some("balance-smart") => cmd_balance_smart(),
         Some("nodatacow") => cmd_nodatacow(rest.first().map(|s| s.as_str())),
         Some("rank-mirrors") => cmd_rank_mirrors(),
-        Some("update") => cmd_update(),
+        Some("update") => cmd_update(rest.iter().any(|a| a == "--check")),
         Some("clean") => cmd_clean(
             rest.iter().any(|a| a == "--auto"),
             rest.iter().any(|a| a == "--deep"),
@@ -1688,7 +2080,7 @@ fn main() -> ExitCode {
         Some("storage") => cmd_storage(rest),
         Some("screenshot") => cmd_screenshot(rest),
         _ => {
-            outln!("KyokaiLinux control utility 1.1.4");
+            outln!("KyokaiLinux control utility {}", CURRENT_VERSION);
             outln!("Commands: kyokai-status | kyokai-doctor | kyokai-clean | kyokai-export | kyokai-restore | kyokai-rollback | kyokai-boot-repair | kyokai-news | kyokai-mirrors | kyokai-limine | kyokai-balance | kyokai-nodatacow | kyokai-storage | kyokai-screenshot | kyokai-update | kyokai-fastfetch | kyokai-welcome");
             Ok(())
         }
@@ -1765,8 +2157,12 @@ mod tests {
     #[test]
     fn parsers_and_aliases_work() {
         assert_eq!(parse_df_avail_bytes("Avail\n524288000\n"), Some(524_288_000));
-        assert_eq!(parse_curl_speed("206 2300000.0"), Some(2_300_000));
-        assert_eq!(format_speed(2_097_152), "2.0 MB/s");
+        assert_eq!(parse_curl_ping_ms("200 0.0423"), Some(42));
+        assert_eq!(parse_curl_ping_ms("206 0.0002"), Some(1));
+        assert_eq!(parse_curl_ping_ms("404 0.015"), None);
+        assert_eq!(format_latency(42), "42 ms");
+        assert_eq!(format_latency(0), "<1 ms");
+        assert_eq!(kyokai_installer::format_speed(2_097_152), "2.0 MB/s");
         assert_eq!(parse_btrfs_device_errors("[/dev/nvme0n1p2].write_io_errs 0\n[/dev/nvme0n1p2].corruption_errs 2\n"), 2);
         let rss = "<rss><channel><item><title>GRUB manual intervention</title></item></channel></rss>";
         assert_eq!(parse_rss_titles(rss, 5), vec!["GRUB manual intervention"]);
@@ -1805,5 +2201,37 @@ mod tests {
         assert!(kyokai_storage::validate_archive_entries("/etc/passwd\n").is_err());
         assert!(kyokai_storage::validate_archive_entries("./Photos/../../evil\n").is_err());
         assert!(kyokai_storage::validate_archive_entries("./a\\b\n").is_err());
+        assert_eq!(kyokai_storage::percent_decode_path("a+b%20c.png"), "a+b c.png");
+        assert_eq!(kyokai_storage::percent_decode_query("a+b%2Bc.png"), "a b+c.png");
+        assert_eq!(kyokai_storage::mime_type_for(Path::new("x.svg")), "text/plain; charset=utf-8");
+        assert!(kyokai_storage::constant_time_eq("abc123", "abc123"));
+        assert!(!kyokai_storage::constant_time_eq("abc123", "abc124"));
+        assert!(!kyokai_storage::constant_time_eq("abc", "abcd"));
+        assert!(kyokai_storage::check_origin_matches_host(Some("http://127.0.0.1:8090"), Some("127.0.0.1:8090"), Some("same-origin")));
+        assert!(!kyokai_storage::check_origin_matches_host(Some("http://evil.example"), Some("127.0.0.1:8090"), Some("cross-site")));
+        assert!(!kyokai_storage::check_origin_matches_host(None, Some("127.0.0.1:8090"), Some("cross-site")));
+        let tmp_dir = std::env::temp_dir().join("kyokai-test-pack-guard");
+        let _ = fs::remove_dir_all(&tmp_dir);
+        fs::create_dir_all(&tmp_dir).unwrap();
+        assert!(kyokai_storage::check_archive_outside_dir(&tmp_dir, &tmp_dir.join("out.tar.zst")).is_err());
+        assert!(kyokai_storage::check_archive_outside_dir(&tmp_dir, &std::env::temp_dir().join("out-ok.tar.zst")).is_ok());
+        let _ = fs::remove_dir_all(&tmp_dir);
+        let nft = "table inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        ip saddr { 10.0.0.0/8 } ct state established accept\n    }\n}\n";
+        let patched = kyokai_installer::patch_nftables_storage_rule(nft, true).unwrap();
+        assert!(patched.contains(kyokai_installer::NFT_STORAGE_RULE));
+        let removed = kyokai_installer::patch_nftables_storage_rule(&patched, false).unwrap();
+        assert!(!removed.contains("8090"));
+        assert!(is_subvol_mounted("10 1 0:25 /@.broken-123 / rw - btrfs /dev/vda2 rw,subvol=/@.broken-123", "@.broken-123"));
+        assert!(!is_subvol_mounted("10 1 0:25 /@ / rw - btrfs /dev/vda2 rw,subvol=/@", "@.broken-123"));
+        let mut s_mods = std::collections::BTreeSet::new();
+        s_mods.insert("7.3.9-arch1-1".to_string());
+        let mut l_mods = std::collections::BTreeSet::new();
+        l_mods.insert("7.3.11-arch1-2".to_string());
+        assert!(format_module_mismatch_warning(&s_mods, &l_mods).is_some());
+        assert!(format_module_mismatch_warning(&s_mods, &s_mods).is_none());
+        let man = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  kyokai-ctl\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  ./kyokai-configs.tar.gz\n";
+        assert_eq!(parse_sha256_manifest(man, "kyokai-ctl").as_deref(), Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+        assert_eq!(parse_sha256_manifest(man, "kyokai-configs.tar.gz").as_deref(), Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"));
+        assert_eq!(parse_sha256_manifest(man, "missing"), None);
     }
 }

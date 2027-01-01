@@ -1,5 +1,6 @@
 mod catalog;
 mod cfdisk;
+mod desktop_cfg;
 mod disk;
 mod i18n;
 mod install;
@@ -117,7 +118,7 @@ fn handle_modal_key(app: &mut App, code: KeyCode) {
             }
             _ => {}
         },
-        Modal::ConfirmWipe { .. } => match code {
+        Modal::ConfirmWipe { .. } | Modal::ConfirmFormatPartition { .. } => match code {
             KeyCode::Char('y') | KeyCode::Char('Y') => {
                 app.modal = None;
                 app.screen = Screen::Kernel;
