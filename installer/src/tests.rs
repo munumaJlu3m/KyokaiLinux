@@ -1,4 +1,7 @@
-use crate::catalog::{DESKTOPS, base_packages, find_desktop, gaming_packages, gpu_packages, resolve_desktop_selection};
+use crate::catalog::{
+    DESKTOPS, base_packages, find_desktop, gaming_packages, gpu_packages,
+    resolve_desktop_selection, resolve_gpu_packages,
+};
 use crate::disk::{BTRFS_OPTS, PreparedStorage, RollbackStack, partition_path_for_number, validate_target};
 use crate::i18n::{UiLang, strings};
 use crate::install::{
@@ -232,6 +235,41 @@ fn cachyos_kernel_and_timezone_split_work() {
         app.timezone_cities("Europe"),
         vec!["Berlin".to_string(), "Moscow".to_string()]
     );
+    let mut gapp = crate::state::App::new(
+        crate::model::SystemProbe {
+            firmware: FirmwareMode::Uefi,
+            disks: vec![],
+            gpus: parse_lspci_gpus(
+                "01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GA106 [GeForce RTX 3060] [10de:2503]",
+            ),
+            cpu_vendor: "intel".to_string(),
+            total_ram_mib: 16384,
+            network_online: true,
+            windows_hosts: vec![],
+            timezones: vec!["UTC".to_string()],
+        },
+        true,
+    );
+    assert_eq!(gapp.selected_gpu_vendor, crate::model::GpuVendor::Nvidia);
+    gapp.screen = crate::state::Screen::Kernel;
+    gapp.kernel_cursor = 0;
+    gapp.advance();
+    assert_eq!(gapp.screen, crate::state::Screen::LtsBackup);
+    gapp.advance();
+    assert_eq!(gapp.screen, crate::state::Screen::GpuVendor);
+    gapp.advance();
+    assert_eq!(gapp.screen, crate::state::Screen::Gpu);
+    assert_eq!(
+        gapp.selected_gpu_vendor.choices(),
+        &[GpuChoice::NvidiaOpen, GpuChoice::NvidiaNouveau]
+    );
+    gapp.advance();
+    assert_eq!(gapp.config.gpu, GpuChoice::NvidiaOpen);
+    assert_eq!(gapp.screen, crate::state::Screen::Environment);
+    gapp.go_back();
+    assert_eq!(gapp.screen, crate::state::Screen::Gpu);
+    gapp.go_back();
+    assert_eq!(gapp.screen, crate::state::Screen::GpuVendor);
 }
 
 #[test]
@@ -246,7 +284,28 @@ fn desktop_catalog_branding_and_languages_are_valid() {
     assert!(crate::install::dm_enable_script("ly").contains("ly@tty2.service"));
     assert!(crate::install::generate_lowram_sysctl().contains("min_free_kbytes = 16384"));
     assert!(crate::install::generate_lowram_sysctl().contains("vfs_cache_pressure = 100"));
+    assert_eq!(crate::model::ESP_SIZE_MIB, 1024);
     assert!(gpu_packages(GpuChoice::NvidiaOpen, KernelChoice::LinuxZen).contains(&"nvidia-open-dkms"));
+    let zen_lts_nv = resolve_gpu_packages(GpuChoice::NvidiaOpen, KernelChoice::LinuxZen, true);
+    assert!(zen_lts_nv.contains(&"nvidia-open-dkms"));
+    assert!(zen_lts_nv.contains(&"linux-zen-headers"));
+    assert!(zen_lts_nv.contains(&"linux-lts-headers"));
+    assert!(!zen_lts_nv.contains(&"nvidia-open-lts"));
+    assert!(!zen_lts_nv.contains(&"nvidia-open"));
+    let std_lts_hyb = resolve_gpu_packages(GpuChoice::HybridIntelNvidia, KernelChoice::Linux, true);
+    assert!(std_lts_hyb.contains(&"nvidia-open-dkms"));
+    assert!(std_lts_hyb.contains(&"linux-headers"));
+    assert!(std_lts_hyb.contains(&"linux-lts-headers"));
+    assert!(std_lts_hyb.contains(&"vulkan-intel"));
+    assert!(!std_lts_hyb.contains(&"nvidia-open-lts"));
+    assert!(!std_lts_hyb.contains(&"nvidia-open"));
+    let cachy_lts_nv = resolve_gpu_packages(GpuChoice::HybridAmdNvidia, KernelChoice::LinuxCachyos, true);
+    assert!(cachy_lts_nv.contains(&"nvidia-open-dkms"));
+    assert!(cachy_lts_nv.contains(&"linux-cachyos-headers"));
+    assert!(cachy_lts_nv.contains(&"linux-lts-headers"));
+    assert!(cachy_lts_nv.contains(&"vulkan-radeon"));
+    assert!(!cachy_lts_nv.contains(&"linux-cachyos-nvidia-open"));
+    assert!(!cachy_lts_nv.contains(&"nvidia-open-lts"));
     assert_eq!(OS_NAME, "KyokaiLinux");
     assert!(generate_os_release().contains("NAME=\"KyokaiLinux\""));
     assert!(generate_fastfetch_config().contains("Kyōkai [境界]"));
@@ -297,19 +356,21 @@ fn dry_run_install_and_cancel_rollback_succeed() {
         windows_hosts: vec![],
         timezones: vec!["UTC".to_string()],
     };
-    let mut cfg = InstallConfig::default();
-    cfg.desktop_ids = vec!["hyprland".to_string(), "i3".to_string()];
-    cfg.selected_mirror_url = Some("https://mirror.yandex.ru/archlinux/$repo/os/$arch".to_string());
-    cfg.selected_mirror_speed_bps = Some(8_300_000);
-    cfg.target = Some(InstallTargetMode::UseFreeSpace {
-        disk_path: "/dev/vda".to_string(),
-        start_bytes: 1024 * 1024,
-        end_bytes: 40 * 1024 * 1024 * 1024,
-        size_bytes: 39 * 1024 * 1024 * 1024,
-        existing_esp: None,
-        windows_esp: None,
-        windows_disk: None,
-    });
+    let cfg = InstallConfig {
+        desktop_ids: vec!["hyprland".to_string(), "i3".to_string()],
+        selected_mirror_url: Some("https://mirror.yandex.ru/archlinux/$repo/os/$arch".to_string()),
+        selected_mirror_speed_bps: Some(8_300_000),
+        target: Some(InstallTargetMode::UseFreeSpace {
+            disk_path: "/dev/vda".to_string(),
+            start_bytes: 1024 * 1024,
+            end_bytes: 40 * 1024 * 1024 * 1024,
+            size_bytes: 39 * 1024 * 1024 * 1024,
+            existing_esp: None,
+            windows_esp: None,
+            windows_disk: None,
+        }),
+        ..Default::default()
+    };
     assert!(validate_target(cfg.target.as_ref().unwrap()).is_ok());
     let mut rb = RollbackStack::new();
     let mut logs = Vec::new();
@@ -373,6 +434,7 @@ fn tui_renders_every_wizard_screen_centered_without_bottom_hints() {
         crate::state::Screen::Disk,
         crate::state::Screen::Kernel,
         crate::state::Screen::LtsBackup,
+        crate::state::Screen::GpuVendor,
         crate::state::Screen::Gpu,
         crate::state::Screen::Environment,
         crate::state::Screen::Hostname,

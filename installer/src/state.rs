@@ -3,7 +3,7 @@ use crate::disk::{RollbackStack, validate_target};
 use crate::i18n::{UiLang, strings};
 use crate::mirror::RankedMirror;
 use crate::model::{
-    DiskInfo, ESP_SIZE_MIB, GpuChoice, InstallConfig, InstallTargetMode, KernelChoice,
+    DiskInfo, ESP_SIZE_MIB, GpuVendor, InstallConfig, InstallTargetMode, KernelChoice,
     MIN_ROOT_BYTES, NetworkStack, SystemProbe,
 };
 use crate::probe::suggest_gpu_choice;
@@ -16,6 +16,7 @@ pub enum Screen {
     Disk,
     Kernel,
     LtsBackup,
+    GpuVendor,
     Gpu,
     Environment,
     Hostname,
@@ -40,6 +41,7 @@ impl Screen {
             Self::Disk => s.step_disk,
             Self::Kernel => s.step_kernel,
             Self::LtsBackup => s.step_lts_backup,
+            Self::GpuVendor => s.step_gpu_vendor,
             Self::Gpu => s.step_gpu,
             Self::Environment => s.step_env,
             Self::Hostname => s.step_hostname,
@@ -108,6 +110,8 @@ pub struct App {
     pub target_cursor: usize,
     pub kernel_cursor: usize,
     pub lts_backup_cursor: usize,
+    pub gpu_vendor_cursor: usize,
+    pub selected_gpu_vendor: GpuVendor,
     pub gpu_cursor: usize,
     pub env_cursor: usize,
     pub selected_envs: Vec<String>,
@@ -142,7 +146,13 @@ pub struct App {
 impl App {
     pub fn new(probe: SystemProbe, dry_run: bool) -> Self {
         let suggested_gpu = suggest_gpu_choice(&probe.gpus);
-        let gpu_cursor = GpuChoice::ALL
+        let selected_gpu_vendor = suggested_gpu.vendor();
+        let gpu_vendor_cursor = GpuVendor::ALL
+            .iter()
+            .position(|v| *v == selected_gpu_vendor)
+            .unwrap_or(0);
+        let gpu_cursor = selected_gpu_vendor
+            .choices()
             .iter()
             .position(|g| *g == suggested_gpu)
             .unwrap_or(0);
@@ -174,6 +184,8 @@ impl App {
             target_cursor,
             kernel_cursor: 0,
             lts_backup_cursor: 0,
+            gpu_vendor_cursor,
+            selected_gpu_vendor,
             gpu_cursor,
             env_cursor: 0,
             selected_envs: Vec::new(),
@@ -246,10 +258,10 @@ impl App {
         for z in &self.probe.timezones {
             if z == "UTC" {
                 has_utc = true;
-            } else if let Some((r, _)) = z.split_once('/') {
-                if !regions.iter().any(|x| x == r) {
-                    regions.push(r.to_string());
-                }
+            } else if let Some((r, _)) = z.split_once('/')
+                && !regions.iter().any(|x| x == r)
+            {
+                regions.push(r.to_string());
             }
         }
         regions.sort();
@@ -333,6 +345,7 @@ impl App {
             Screen::Disk => self.target_cursor = self.target_cursor.saturating_sub(1),
             Screen::Kernel => self.kernel_cursor = self.kernel_cursor.saturating_sub(1),
             Screen::LtsBackup => self.lts_backup_cursor = self.lts_backup_cursor.saturating_sub(1),
+            Screen::GpuVendor => self.gpu_vendor_cursor = self.gpu_vendor_cursor.saturating_sub(1),
             Screen::Gpu => self.gpu_cursor = self.gpu_cursor.saturating_sub(1),
             Screen::Environment => self.env_cursor = self.env_cursor.saturating_sub(1),
             Screen::TimezoneRegion => {
@@ -371,8 +384,14 @@ impl App {
                     self.lts_backup_cursor += 1;
                 }
             }
+            Screen::GpuVendor => {
+                if self.gpu_vendor_cursor + 1 < GpuVendor::ALL.len() {
+                    self.gpu_vendor_cursor += 1;
+                }
+            }
             Screen::Gpu => {
-                if self.gpu_cursor + 1 < GpuChoice::ALL.len() {
+                let len = self.selected_gpu_vendor.choices().len();
+                if self.gpu_cursor + 1 < len {
                     self.gpu_cursor += 1;
                 }
             }
@@ -419,10 +438,8 @@ impl App {
                     self.summary_cursor += 1;
                 }
             }
-            Screen::Done => {
-                if self.done_cursor < 1 {
-                    self.done_cursor += 1;
-                }
+            Screen::Done if self.done_cursor < 1 => {
+                self.done_cursor += 1;
             }
             _ => {}
         }
@@ -440,13 +457,14 @@ impl App {
             Screen::Disk => self.screen = Screen::Language,
             Screen::Kernel => self.screen = Screen::Disk,
             Screen::LtsBackup => self.screen = Screen::Kernel,
-            Screen::Gpu => {
+            Screen::GpuVendor => {
                 if self.config.kernel == KernelChoice::LinuxLts {
                     self.screen = Screen::Kernel;
                 } else {
                     self.screen = Screen::LtsBackup;
                 }
             }
+            Screen::Gpu => self.screen = Screen::GpuVendor,
             Screen::Environment => self.screen = Screen::Gpu,
             Screen::Hostname => self.screen = Screen::Environment,
             Screen::Username => self.screen = Screen::Hostname,
@@ -484,7 +502,7 @@ impl App {
                 self.config.kernel = KernelChoice::ALL[self.kernel_cursor];
                 if self.config.kernel == KernelChoice::LinuxLts {
                     self.config.install_lts_backup = false;
-                    self.screen = Screen::Gpu;
+                    self.screen = Screen::GpuVendor;
                 } else {
                     self.lts_backup_cursor = 0;
                     self.screen = Screen::LtsBackup;
@@ -492,10 +510,22 @@ impl App {
             }
             Screen::LtsBackup => {
                 self.config.install_lts_backup = self.lts_backup_cursor == 0;
+                self.screen = Screen::GpuVendor;
+            }
+            Screen::GpuVendor => {
+                self.selected_gpu_vendor = GpuVendor::ALL[self.gpu_vendor_cursor];
+                let suggested = suggest_gpu_choice(&self.probe.gpus);
+                self.gpu_cursor = self
+                    .selected_gpu_vendor
+                    .choices()
+                    .iter()
+                    .position(|g| *g == suggested)
+                    .unwrap_or(0);
                 self.screen = Screen::Gpu;
             }
             Screen::Gpu => {
-                self.config.gpu = GpuChoice::ALL[self.gpu_cursor];
+                let choices = self.selected_gpu_vendor.choices();
+                self.config.gpu = choices[self.gpu_cursor.min(choices.len() - 1)];
                 self.screen = Screen::Environment;
             }
             Screen::Environment => {

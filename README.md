@@ -1,91 +1,72 @@
-```text
-⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠟⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠙⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿
-⣿⣿⣿⣿⣿⣿⣿⣿⣿⡟⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠹⣿⣿⣿⣿⣿⣿⣿⣿
-⣿⣿⣿⣿⣿⣿⣿⣿⡟⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢹⣿⣿⣿⣿⣿⣿⣿
-⣿⣿⣿⣿⣿⣿⣿⡿⠀⠀⠀⠀⠀⠀⠀⠀⢰⣖⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⣿⣿⣿⣿⣿⣿
-⣿⣿⣿⣿⣿⣿⣿⠇⠀⠀⠀⠀⠀⡀⠀⠀⣞⣿⢐⠄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⣿⣿⣿⣿⣿⣿
-⣿⣿⣿⣿⣿⣿⣿⠀⠀⠀⠀⠀⢀⡆⢀⠸⠷⣿⣵⣃⣀⣀⡧⡼⠀⠀⠀⡆⠀⠀⠀⠀⠀⢸⣿⣿⣿⣿⣿⣿
-⣿⣿⣿⣿⣿⣿⣿⠄⠀⠀⠀⢠⣠⣴⣶⣶⡾⣾⣿⣿⣿⣿⣿⣷⣿⣾⣶⣮⣤⠀⠀⠀⠀⢸⣿⣿⣿⣿⣿⣿
-⣿⣿⣿⣿⣿⣿⣿⡇⠀⠀⠈⣿⡽⢋⠁⠁⣩⣷⣿⣿⣿⣿⣿⣷⣉⠉⠉⡻⢿⠀⠀⠀⠀⢸⣿⣿⣿⣿⣿⣿
-⣿⣿⣿⣿⣿⣿⣿⣧⠀⢦⢆⡿⣷⣿⣆⣢⣼⣿⣿⣿⣿⣿⣿⣿⣷⣠⣰⣿⣾⠀⠂⡀⠀⣿⣿⣿⣿⣿⣿⣿
-⣿⣿⣿⣿⣿⣿⣿⣿⣄⠈⠳⡝⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠀⠂⠀⢠⣿⣿⣿⣿⣿⣿⣿
-⣿⣿⣿⣿⣿⣿⣿⣿⣿⡄⠀⠀⠹⣿⣿⣿⣿⣿⣿⣿⣽⣿⣿⣿⣿⣿⣿⣿⠏⠀⠀⢠⣿⣿⣿⣿⣿⣿⣿⣿
-⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡄⠀⠀⠘⢻⣿⣿⣿⣿⣿⣷⣿⣿⣿⣿⣿⡿⠋⠀⠀⠀⢸⣿⣿⣿⣿⣿⣿⣿⣿
-⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣧⣧⣀⣀⢀⠈⢻⠿⣿⣿⣿⣿⣿⡿⣟⠉⠀⡀⠀⠀⠀⣻⣿⣿⣿⣿⣿⣿⣿⣿
-⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠟⠛⢻⡻⣮⣽⡫⣯⡵⣯⣛⠿⠿⣿⡷⠀⠀⣿⣿⣿⣿⣿⣿⣿⣿⣿
-⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠏⠀⠀⠀⠘⠙⠳⠵⠻⣮⣻⣾⠟⠀⠀⠈⡗⠀⢸⣿⣿⣿⣿⣿⣿⣿⣿⣿
-⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠋⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿
-⣿⣿⣿⣿⣿⣿⣿⠿⠋⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠻⢿⣿⣿⣿⣿⣿⣿⣿
-⣿⣿⣿⣿⠟⠉⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠙⠻⣿⣿⣿
-⣿⣿⣿⠋⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠘⣿⣿
-⣿⣿⡏⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢿⣿
-  Kyōkai [境界]
-```
+<p align="center">
+  <img src="docs/assets/banner.jpg" alt="Kyōkai [境界] — KyokaiLinux" width="100%">
+</p>
 
 # KyokaiLinux
 
-Minimalist Arch Linux fork. ~544 MiB ISO, Btrfs `zstd:3`, monochrome Limine, and a plain step-by-step black-and-white console installer.
+Minimalist Arch Linux fork. ~678 MiB hybrid BIOS/UEFI ISO, Btrfs `zstd:3`, monochrome Limine, responsive 3-size Braille `fastfetch`, and a step-by-step black-and-white console installer.
 
-Handbook (EN / RU / JA / ES / ZH, light/dark toggle): https://munumajlu3m.github.io/KyokaiLinux/
-Screenshots: [screens.md](screens.md)
-Telegram: https://t.me/kyokailinux
+- **Handbook** (EN / RU / JA / ES / ZH, pure black monochrome default + light toggle): https://munumajlu3m.github.io/KyokaiLinux/
+- **Release `v1.1.1`**: https://github.com/munumaJlu3m/KyokaiLinux/releases/tag/v1.1.1
+- **Screenshots**: [screens.md](screens.md)
+- **Telegram**: https://t.me/kyokailinux
 
 ## English
 
-- **Small ISO (~544 MiB):** `zstd -22` SquashFS, split Wi-Fi/Ethernet firmware, unused locales/docs/man stripped.
-- **One-question black-and-white installer:** centered `kyokai install` wizard with no art and no bottom hint clutter, in 5 languages (English, Русский, 日本語, Español, 中文). Two-step continent → city timezone picker.
-- **Kernels:** choose `linux`, `linux-zen`, `linux-lts`, or `linux-cachyos` (auto-configures `[cachyos]`, keyring, and prebuilt `linux-cachyos-nvidia-open`). Also ships `scripts/build-gaming-kernel.sh` + `kernel/gaming-10400f/config.fragment` and a manual GitHub Actions workflow (`build-gaming-kernel.yml`) tuned for desktop `i5-10400F` + `RTX 3050` + wired Ethernet.
-- **Multi-select environments:** pick one or several of 34 DEs/WMs at once (`Space` toggles, `Enter` moves on). Only one display manager is enabled to avoid systemd conflicts.
-- **Windows dual-boot & real rollback:** plain disk options (`Install alongside Windows`, `Use free space`, `Erase entire disk`, `cfdisk`). Leaves Windows ESP untouched and restores the backed-up partition table if you cancel or hit an error.
-- **Built-in speed-ranked mirror picker:** downloads a real 2 MiB slice from Arch mirrors in parallel and ranks by actual MB/s (not just ping).
-- **Btrfs `zstd:3` & stays clean:** `@`, `@home`, `@log`, `@pkg`, optional `@snapshots` (latest 1-2 shown in Limine). Ships `zram`, bounded `/tmp`, `coredumpd` off, `earlyoom`, `irqbalance`, `ananicy-cpp`, `systemd-oomd`, `TCP BBR + fq`, `dirty_bytes=256M`, `split_lock_mitigate=0`, `udev` I/O schedulers (`none`/`mq-deadline`/`bfq`), disabled GNOME/KDE indexers, `/boot` free-space pacman hook, `journald` `128M`, `/var/tmp` `7d`, `paccache -rk2`, weekly cleanup + stale thumbnails, monthly `fstrim`/`scrub`/`balance`, `DefaultTimeoutStopSec=15s`.
-- **Network & Gaming options:** choose `NetworkManager` or low-RAM `systemd-networkd + iwd`; optional Gaming preset enables `[multilib]` with `gamemode`, `mangohud`, `lib32` Vulkan/GPU libs, and `scx-scheds` (on `linux-cachyos`).
-- **Update & maintain:** `sudo kyokai-update` pulls latest custom configs/scripts/hooks/rules from GitHub (no VPS). `kyokai-ctl` adds `status`, `clean [--deep]`, `export`/`restore`, `check-boot`, `repo-enable`, `rank-mirrors`, `limine-sync`, `welcome`. Also ships `repo/PKGBUILD` (`kyokai-core`).
-- **Audio, GPU & fonts:** PipeWire + WirePlumber + `sof-firmware`, `lspci` GPU detection, `wqy-microhei` bundled for crisp CJK rendering on desktop terminals.
+- **Hybrid ISO (~678 MiB):** `zstd -22` SquashFS, split Wi-Fi/Ethernet firmware, unused locales/docs/man stripped.
+- **Step-by-step black-and-white installer:** centered `kyokai install` wizard in 5 languages (English, Русский, 日本語, Español, 中文) with a **two-step GPU picker** (vendor first, then matching drivers with hints), two-step continent → city timezone picker, and `1024 MiB` ESP.
+- **Kernels & NVIDIA+LTS safety:** `linux`, `linux-zen`, `linux-lts`, or `linux-cachyos`. When pairing a backup `linux-lts` kernel with NVIDIA Open or Hybrid, the installer selects a single `nvidia-open-dkms` package plus headers for both kernels (no `nvidia-open-dkms` vs `nvidia-open-lts` conflict).
+- **Multi-select environments:** pick one or several of 34 DEs/WMs at once (`Space` toggles, `Enter` moves on). Exactly one display manager is enabled.
+- **Safe Windows dual-boot & rollback:** `Install alongside Windows`, `Use free space`, `Use partition`, `Erase entire disk`, `cfdisk`. Leaves Windows NTFS, Recovery, and ESP untouched and restores partition table backups on cancel or error.
+- **Responsive `fastfetch`:** `small` (`20×10`), `medium` (`26×13`), and `large` (`35×18`) Braille logos picked automatically via `kyokai-fastfetch` / `/etc/profile.d/kyokai-fastfetch.sh` based on terminal size.
+- **Btrfs `zstd:3`, firewall & privacy:** `@`, `@home`, `@log`, `@pkg`, optional `@snapshots`, Limine RAM rescue shell (`break=premount`), `nftables` with `destroy table inet filter` and `udp sport 67 udp dport 68 accept`, stable MAC defaults (`wifi.cloned-mac-address=stable`, `ethernet.cloned-mac-address=preserve`, `iwd` `AddressRandomization=once`, `networkd` `MACAddressPolicy=persistent`/`none`), and `96-kyokai-os-release.hook` preserving `/usr/lib/os-release`.
+- **CLI & maintenance:** `kyokai-clean` enforces root and checks `/usr/bin/flatpak`; `kyokai-doctor` recommends `sudo pacman -Sy archlinux-keyring && sudo pacman -Syu`; `kyokai-boot-repair` clears duplicate `Kyokai` UEFI NVRAM entries before recreating; `kyokai-update` preserves local edits to `nftables.conf`, `30-kyokai-mac-rand.conf`, `iwd/main.conf`, and `earlyoom` as `.kyokainew` and reloads services when changed.
 
 ### Commands
 
-```bash
-kyokai-status
-kyokai-doctor
-sudo kyokai-clean --deep
-kyokai-export
-sudo kyokai-restore ~/.config/kyokai/packages.txt
-sudo kyokai-rollback <snapshot-number>
-sudo kyokai-boot-repair
-kyokai-news
-sudo kyokai-mirrors
-sudo kyokai-limine
-sudo kyokai-balance
-sudo kyokai-nodatacow /var/lib/libvirt/images
-sudo kyokai-update
-kyokai-welcome
-```
+| Command | Purpose |
+| --- | --- |
+| `kyokai-status` | Btrfs flags, `/boot`, zram, orphans, `.pacnew`, failed units, services |
+| `kyokai-doctor` | Health check: kernels, `/boot`, OOM, NTP, nftables, UEFI, keyring, Btrfs, SMART |
+| `sudo kyokai-clean [--deep]` | Prune cache, logs, >30d Trash/thumbnails, unused flatpaks, and orphans |
+| `kyokai-export [file]` | Save native (`-Qqen`) and foreign (`-Qqem`) package lists |
+| `sudo kyokai-restore <file>` | Restore package list |
+| `sudo kyokai-rollback <num>` | Promote Snapper snapshot to `@` (keeps 2 `@.broken`) |
+| `sudo kyokai-boot-repair` | Delete duplicate `Kyokai` UEFI NVRAM entries and rebuild `limine.conf` |
+| `kyokai-news` | Check Arch Linux RSS news for manual intervention |
+| `sudo kyokai-mirrors` | Rank top 5 Arch mirrors by 2 MiB download speed |
+| `sudo kyokai-limine` | Scan kernels + matched snapshots + RAM rescue shell |
+| `sudo kyokai-balance` | Smart Btrfs balance only when unallocated < 20% |
+| `sudo kyokai-nodatacow <dir>` | Disable CoW (`+C`) for VM images, DBs, or torrents |
+| `sudo kyokai-update` | Update configs from GitHub `main` (preserves user-managed files via `.kyokainew`) |
+| `kyokai-fastfetch` | Run `fastfetch` with size-matched Braille logo |
 
 ### Build & test
 
 ```bash
-cd installer && cargo test && cargo run -- --dry-run
+cd installer && cargo test && cargo clippy --all-targets -- -D warnings
+python3 scripts/verify-rules.py
 sudo bash scripts/build-iso.sh
 bash scripts/build-repo.sh
 bash scripts/test-iso-qemu.sh out/kyokai-linux-*.iso uefi
-python3 scripts/verify-rules.py
 ```
+
+### Known caveats
+
+- `match_snapshot_kernel` matches snapshots by kernel family (`cachyos`/`lts`/`zen`/`arch`), not exact version string.
+- `kyokai-update` downloads raw files from `main` over HTTPS without signature verification (review `.kyokainew` or use `repo/PKGBUILD`).
+- `[kyokai]` repo DB (`out/repo/**`) is currently published as a GitHub Actions artifact rather than hosted on GitHub Pages.
 
 ---
 
 ## Русский
 
-- **Маленький ISO (~544 МБ):** SquashFS с `zstd -22`, раздельные Wi-Fi/Ethernet прошивки, вырезаны лишние локали, `doc` и `man`.
-- **Пошаговый чёрно-белый установщик:** одно окно по центру, один вопрос на экран, сверху по центру `kyokai install`, без артов и лишних подсказок снизу. 5 языков (English, Русский, 日本語, Español, 中文). Выбор часового пояса в 2 шага: континент → город.
-- **Выбор ядра:** `linux`, `linux-zen`, `linux-lts` или `linux-cachyos` (сам подключает `[cachyos]`, ключи и готовый `linux-cachyos-nvidia-open`). Также добавлен кастомный конфиг и сборщик `scripts/build-gaming-kernel.sh` (`kernel/gaming-10400f/config.fragment`) + ручной workflow `build-gaming-kernel.yml` под десктоп `i5-10400F` + `RTX 3050` + Ethernet.
-- **Выбор нескольких окружений сразу:** 34 DE/WM (`Пробел` отмечает, `Enter` идёт дальше). Включается только один display manager, чтобы не было конфликтов.
-- **Дуалбут с Windows и откат:** понятные пункты (`Рядом с Windows`, `В свободное место`, `Стереть весь диск`, `cfdisk`). Windows ESP не трогается, при отмене/ошибке таблица разделов откатывается обратно.
-- **Подбор быстрых зеркал по реальной скорости:** качает тестовый фрагмент 2 МБ с зеркал Arch и сортирует по фактическим MB/s, а не по пингу.
-- **Btrfs `zstd:3` и защита от засорения/фризов:** `@`, `@home`, `@log`, `@pkg`, опционально `@snapshots` (в Limine только последние 1-2). Встроены `zram`, ограниченный `/tmp`, выключенный `coredumpd`, `earlyoom`, `irqbalance`, `ananicy-cpp`, `systemd-oomd`, `TCP BBR + fq`, `dirty_bytes=256M`, `split_lock_mitigate=0`, `udev` I/O (`none`/`mq-deadline`/`bfq`), отключённые индексаторы GNOME/KDE, хук свободного места `/boot`, `journald` `128M`, `/var/tmp` `7d`, `paccache -rk2`, еженедельная чистка кэша и миниатюр, ежемесячные `fstrim`/`scrub`/`balance`, таймаут служб `15s`.
-- **Выбор сети и игровой пресет:** `NetworkManager` или лёгкий `systemd-networkd + iwd`; игровой пресет включает `[multilib]` и ставит `gamemode`, `mangohud`, `lib32` Vulkan/GPU и `scx-scheds` (на `linux-cachyos`).
-- **Обновление и обслуживание:** `sudo kyokai-update` подтягивает свежие конфиги, хуки и правила с GitHub (без VPS). В `kyokai-ctl`: `status`, `clean [--deep]`, `export`/`restore`, `check-boot`, `repo-enable`, `rank-mirrors`, `limine-sync`, `welcome`. Также есть `repo/PKGBUILD` (`kyokai-core`).
-- **Звук, GPU и шрифты:** PipeWire + WirePlumber + `sof-firmware`, автодетект видеокарты через `lspci`, встроен `wqy-microhei` для нормального рендера символов на десктопе.
+- **Гибридный ISO (~678 МиБ):** SquashFS `zstd -22`, раздельные Wi-Fi/Ethernet прошивки, вырезаны лишние локали, `doc` и `man`.
+- **Пошаговый чёрно-белый установщик:** `kyokai install` на 5 языках с **выбором видеокарты в 2 шага** (сначала тип/вендор, затем подходящие драйверы с подсказкой), выбором часового пояса в 2 шага и увеличенным ESP `1024 МиБ`.
+- **Ядра и фикс NVIDIA+LTS:** `linux`, `linux-zen`, `linux-lts`, `linux-cachyos`. При выборе запасного `linux-lts` вместе с NVIDIA Open / гибридом ставится один `nvidia-open-dkms` и заголовки обоих ядер (без конфликта с `nvidia-open-lts`).
+- **Адаптивный `fastfetch`:** 3 Braille-логотипа (`small` 20×10, `medium` 26×13, `large` 35×18), автоматически подбираются под размер окна через `kyokai-fastfetch` и `/etc/profile.d/kyokai-fastfetch.sh`.
+- **Btrfs `zstd:3`, файрвол и приватность:** `nftables` с `destroy table inet filter` и `udp sport 67 udp dport 68 accept`, безопасный MAC (`stable`/`preserve`/`once`/`persistent`/`none`), хук `96-kyokai-os-release.hook` для сохранения `/usr/lib/os-release`.
+- **Фиксы утилит:** `kyokai-clean` проверяет root и `/usr/bin/flatpak`, `kyokai-doctor` советует полное `sudo pacman -Sy archlinux-keyring && sudo pacman -Syu`, `kyokai-boot-repair` чистит дубликаты `Kyokai` в UEFI NVRAM, `kyokai-update` сохраняет пользовательские правки в `.kyokainew` и перезагружает `nftables`/`earlyoom` при изменении.
 
 ## License
 

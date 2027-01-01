@@ -231,6 +231,28 @@ fn parse_partition_number(path: &str) -> Option<u32> {
     digits.parse::<u32>().ok()
 }
 
+fn parse_kyokai_efi_bootnums(output: &str) -> Vec<String> {
+    let mut nums = Vec::new();
+    for line in output.lines() {
+        let Some(rest) = line.strip_prefix("Boot") else {
+            continue;
+        };
+        if rest.len() < 4 || !rest[..4].chars().all(|c| c.is_ascii_hexdigit()) {
+            continue;
+        }
+        let num = &rest[..4];
+        let after = rest[4..].strip_prefix('*').unwrap_or(&rest[4..]);
+        if !after.starts_with(char::is_whitespace) {
+            continue;
+        }
+        let label = after.trim_start().split('\t').next().unwrap_or("").trim();
+        if label.eq_ignore_ascii_case("Kyokai") {
+            nums.push(num.to_string());
+        }
+    }
+    nums
+}
+
 fn cmd_boot_repair() -> Result<(), String> {
     if !is_root() {
         return Err("Run as root: sudo kyokai-boot-repair".to_string());
@@ -249,6 +271,15 @@ fn cmd_boot_repair() -> Result<(), String> {
                 .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
                 .unwrap_or_default();
             if !pk.is_empty() {
+                if let Ok(listing) = Command::new("efibootmgr").output() {
+                    let text = String::from_utf8_lossy(&listing.stdout);
+                    for bootnum in parse_kyokai_efi_bootnums(&text) {
+                        let _ = Command::new("efibootmgr")
+                            .args(["-b", &bootnum, "-B"])
+                            .status();
+                        println!("Removed existing UEFI entry Boot{} (Kyokai)", bootnum);
+                    }
+                }
                 let disk = format!("/dev/{}", pk);
                 let part_num = parse_partition_number(&boot_part).unwrap_or(1).to_string();
                 let loader = if Path::new("/boot/EFI/kyokai/BOOTX64.EFI").exists() {
@@ -577,6 +608,9 @@ fn confirm_yes(prompt: &str) -> bool {
 }
 
 fn cmd_clean(auto: bool, deep: bool, assume_yes: bool) -> Result<(), String> {
+    if !is_root() {
+        return Err("Run as root: sudo kyokai-clean".to_string());
+    }
     println!("KyokaiLinux maintenance starting...");
     let keep = if deep { "-rk1" } else { "-rk2" };
     let _ = Command::new("paccache").args([keep]).status();
@@ -610,12 +644,7 @@ fn cmd_clean(auto: bool, deep: bool, assume_yes: bool) -> Result<(), String> {
                     }
                 }
             }
-            if Command::new("which")
-                .arg("flatpak")
-                .output()
-                .map(|o| o.status.success())
-                .unwrap_or(false)
-            {
+            if Path::new("/usr/bin/flatpak").exists() {
                 let mut fargs = vec!["uninstall", "--unused"];
                 if assume_yes {
                     fargs.push("-y");
@@ -860,7 +889,7 @@ fn cmd_repo_enable() -> Result<(), String> {
         .map(|s| s.success())
         .unwrap_or(false);
     if !ok {
-        return Err("Kyokai signed repo DB is not published on GitHub Pages yet; use kyokai-update for configs.".to_string());
+        return Err("Kyokai repo DB is not hosted on GitHub Pages yet (published in CI artifacts as out/repo/**); use kyokai-update for configs.".to_string());
     }
     let conf = fs::read_to_string("/etc/pacman.conf")
         .map_err(|e| format!("Failed to read /etc/pacman.conf: {}", e))?;
@@ -1060,7 +1089,7 @@ fn cmd_doctor() -> Result<(), String> {
         println!("UEFI entry :: {}", mark);
     }
     if let Some(days) = check_keyring_age_days() {
-        let mark = if days > 90 { "WARN (>90d, run pacman -Sy archlinux-keyring)" } else { "OK" };
+        let mark = if days > 90 { "WARN (>90d, run sudo pacman -Sy archlinux-keyring && sudo pacman -Syu)" } else { "OK" };
         println!("Keyring    :: {} days old [{}]", days, mark);
     }
     if let Ok(out) = Command::new("btrfs")
@@ -1183,6 +1212,56 @@ fn ensure_cli_symlinks() {
     }
 }
 
+fn select_fastfetch_profile(cols: u16, lines: u16) -> &'static str {
+    if cols < 76 || lines < 22 {
+        "small"
+    } else if cols < 105 || lines < 30 {
+        "medium"
+    } else {
+        "large"
+    }
+}
+
+fn cmd_fastfetch(extra_args: &[String]) -> Result<(), String> {
+    let (cols, lines) = crossterm::terminal::size().unwrap_or_else(|_| {
+        let c = env::var("COLUMNS")
+            .ok()
+            .and_then(|s| s.parse::<u16>().ok())
+            .unwrap_or(80);
+        let l = env::var("LINES")
+            .ok()
+            .and_then(|s| s.parse::<u16>().ok())
+            .unwrap_or(24);
+        (c, l)
+    });
+    let profile = select_fastfetch_profile(cols, lines);
+    let candidate = format!("/etc/fastfetch/config-{}.jsonc", profile);
+    let cfg = if Path::new(&candidate).exists() {
+        candidate
+    } else {
+        "/etc/fastfetch/config.jsonc".to_string()
+    };
+    let status = Command::new("fastfetch")
+        .args(["-c", &cfg])
+        .args(extra_args)
+        .status()
+        .map_err(|e| format!("Failed to run fastfetch: {}", e))?;
+    if !status.success() {
+        return Err("fastfetch exited with non-zero status".to_string());
+    }
+    Ok(())
+}
+
+fn is_user_managed_config(dst: &str) -> bool {
+    matches!(
+        dst,
+        "/etc/nftables.conf"
+            | "/etc/NetworkManager/conf.d/30-kyokai-mac-rand.conf"
+            | "/etc/iwd/main.conf"
+            | "/etc/default/earlyoom"
+    )
+}
+
 fn cmd_update() -> Result<(), String> {
     if !is_root() {
         return Err("Run as root: sudo kyokai-update".to_string());
@@ -1197,13 +1276,22 @@ fn cmd_update() -> Result<(), String> {
     }
     let raw_base = "https://raw.githubusercontent.com/munumaJlu3m/KyokaiLinux/main";
     let targets = [
+        ("system/os-release", "/usr/share/kyokai/os-release"),
         ("system/fastfetch/config.jsonc", "/etc/fastfetch/config.jsonc"),
+        ("system/fastfetch/config-small.jsonc", "/etc/fastfetch/config-small.jsonc"),
+        ("system/fastfetch/config-medium.jsonc", "/etc/fastfetch/config-medium.jsonc"),
+        ("system/fastfetch/config-large.jsonc", "/etc/fastfetch/config-large.jsonc"),
+        ("system/fastfetch/kyokai-fastfetch.sh", "/etc/profile.d/kyokai-fastfetch.sh"),
         ("system/fastfetch/logo.txt", "/etc/kyokai/logo.txt"),
+        ("system/fastfetch/logo-small.txt", "/etc/kyokai/logo-small.txt"),
+        ("system/fastfetch/logo-medium.txt", "/etc/kyokai/logo-medium.txt"),
+        ("system/fastfetch/logo-large.txt", "/etc/kyokai/logo-large.txt"),
         ("system/initcpio/install/btrfs-ro-overlay", "/etc/initcpio/install/btrfs-ro-overlay"),
         ("system/initcpio/hooks/btrfs-ro-overlay", "/etc/initcpio/hooks/btrfs-ro-overlay"),
         ("system/pacman.d/hooks/80-kyokai-bootspace.hook", "/etc/pacman.d/hooks/80-kyokai-bootspace.hook"),
         ("system/pacman.d/hooks/90-kyokai-limine.hook", "/etc/pacman.d/hooks/90-kyokai-limine.hook"),
         ("system/pacman.d/hooks/95-kyokai-paccache.hook", "/etc/pacman.d/hooks/95-kyokai-paccache.hook"),
+        ("system/pacman.d/hooks/96-kyokai-os-release.hook", "/etc/pacman.d/hooks/96-kyokai-os-release.hook"),
         ("system/sysctl.d/99-kyokai.conf", "/etc/sysctl.d/99-kyokai.conf"),
         ("system/systemd/zram-generator.conf", "/etc/systemd/zram-generator.conf"),
         ("system/systemd/journald.conf.d/00-kyokai.conf", "/etc/systemd/journald.conf.d/00-kyokai.conf"),
@@ -1225,8 +1313,12 @@ fn cmd_update() -> Result<(), String> {
     ];
     backup_configs_before_update(&targets);
     let mut updated = 0usize;
+    let mut preserved = 0usize;
     let mut failed = 0usize;
-    println!("Updating KyokaiLinux configs from GitHub main (low-RAM drop-ins preserved)...");
+    let mut nftables_changed = false;
+    let mut earlyoom_changed = false;
+    let mut os_release_changed = false;
+    println!("Updating KyokaiLinux configs from GitHub main over HTTPS (unsigned; review .kyokainew files)...");
     for (rel, dst) in targets {
         let url = format!("{}/{}", raw_base, rel);
         let tmp = format!("{}.kyokai-tmp", dst);
@@ -1240,25 +1332,61 @@ fn cmd_update() -> Result<(), String> {
             .unwrap_or(false);
         if ok {
             let size = fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
-            if size > 0 && fs::rename(&tmp, dst).is_ok() {
-                updated += 1;
-                continue;
+            if size > 0 {
+                if is_user_managed_config(dst) && Path::new(dst).exists() {
+                    let old_bytes = fs::read(dst).unwrap_or_default();
+                    let new_bytes = fs::read(&tmp).unwrap_or_default();
+                    if old_bytes == new_bytes {
+                        let _ = fs::remove_file(&tmp);
+                        preserved += 1;
+                    } else {
+                        let new_path = format!("{}.kyokainew", dst);
+                        let _ = fs::rename(&tmp, &new_path);
+                        println!("  preserved local edits: {} (upstream saved as {})", dst, new_path);
+                        preserved += 1;
+                    }
+                    continue;
+                }
+                let changed = fs::read(dst).ok().as_deref() != fs::read(&tmp).ok().as_deref();
+                if fs::rename(&tmp, dst).is_ok() {
+                    updated += 1;
+                    if changed && dst == "/etc/nftables.conf" {
+                        nftables_changed = true;
+                    } else if changed && dst == "/etc/default/earlyoom" {
+                        earlyoom_changed = true;
+                    } else if changed && dst == "/usr/share/kyokai/os-release" {
+                        os_release_changed = true;
+                    }
+                    continue;
+                }
             }
             let _ = fs::remove_file(&tmp);
         }
         failed += 1;
         eprintln!("  skipped: {}", rel);
     }
+    if os_release_changed {
+        let _ = fs::copy("/usr/share/kyokai/os-release", "/usr/lib/os-release");
+    }
     ensure_cli_symlinks();
     let _ = Command::new("systemctl").args(["daemon-reload"]).status();
     let _ = Command::new("sysctl").args(["--system"]).status();
     let _ = Command::new("systemd-tmpfiles").args(["--create"]).status();
     let _ = Command::new("udevadm").args(["control", "--reload"]).status();
+    if nftables_changed && service_state("nftables") == "active" {
+        let _ = Command::new("nft").args(["-f", "/etc/nftables.conf"]).status();
+    }
+    if earlyoom_changed && service_state("earlyoom") == "active" {
+        let _ = Command::new("systemctl").args(["restart", "earlyoom.service"]).status();
+    }
     if Path::new(BOOT_META_PATH).exists() {
         let _ = cmd_limine_sync();
     }
-    println!("Updated {} file(s), {} skipped (backup saved in /var/lib/kyokai/).", updated, failed);
-    if updated == 0 && failed > 0 {
+    println!(
+        "Updated {} file(s), {} preserved, {} skipped (backup saved in /var/lib/kyokai/).",
+        updated, preserved, failed
+    );
+    if updated == 0 && preserved == 0 && failed > 0 {
         return Err("No files could be downloaded from GitHub".to_string());
     }
     Ok(())
@@ -1308,9 +1436,10 @@ fn main() -> ExitCode {
         Some("doctor") => cmd_doctor(),
         Some("welcome") => cmd_welcome(rest.iter().any(|a| a == "--once")),
         Some("welcome-desktop") => cmd_welcome_desktop(),
+        Some("fastfetch") => cmd_fastfetch(rest),
         _ => {
             println!("KyokaiLinux control utility 1.1.1");
-            println!("Commands: kyokai-status | kyokai-doctor | kyokai-clean | kyokai-export | kyokai-restore | kyokai-rollback | kyokai-boot-repair | kyokai-news | kyokai-mirrors | kyokai-limine | kyokai-balance | kyokai-nodatacow | kyokai-update | kyokai-welcome");
+            println!("Commands: kyokai-status | kyokai-doctor | kyokai-clean | kyokai-export | kyokai-restore | kyokai-rollback | kyokai-boot-repair | kyokai-news | kyokai-mirrors | kyokai-limine | kyokai-balance | kyokai-nodatacow | kyokai-update | kyokai-fastfetch | kyokai-welcome");
             Ok(())
         }
     };
@@ -1397,5 +1526,14 @@ mod tests {
         assert_eq!(rest.len(), 1);
         let (typo, _) = resolve_command("/usr/local/bin/kuokai-update", &[]);
         assert_eq!(typo, None);
+    }
+
+    #[test]
+    fn efi_bootnum_and_fastfetch_profile_helpers_work() {
+        let sample = "BootCurrent: 0002\nBootOrder: 0002,0001\nBoot0001* Windows Boot Manager\tHD(1,GPT,aaa)\nBoot0002* Kyokai\tHD(1,GPT,bbb)\nBoot0005  Kyokai\tHD(1,GPT,ccc)\nBoot0009* KyokaiTest\tHD(1,GPT,ddd)\n";
+        assert_eq!(parse_kyokai_efi_bootnums(sample), vec!["0002", "0005"]);
+        assert_eq!(select_fastfetch_profile(60, 20), "small");
+        assert_eq!(select_fastfetch_profile(90, 26), "medium");
+        assert_eq!(select_fastfetch_profile(130, 40), "large");
     }
 }

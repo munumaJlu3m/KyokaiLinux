@@ -1,4 +1,6 @@
-use crate::catalog::{base_packages, gaming_packages, gpu_packages, resolve_desktop_selection};
+use crate::catalog::{
+    base_packages, gaming_packages, resolve_desktop_selection, resolve_gpu_packages,
+};
 use crate::disk::{BTRFS_OPTS, MOUNT_ROOT, PreparedStorage, RollbackStack, prepare_storage};
 use crate::model::{
     FirmwareMode, GpuChoice, InstallConfig, KernelChoice, NetworkStack, OS_NAME, SystemProbe,
@@ -16,7 +18,14 @@ const TPL_OS_RELEASE: &str = include_str!("../../system/os-release");
 const TPL_LSB_RELEASE: &str = include_str!("../../system/lsb-release");
 const TPL_ISSUE: &str = include_str!("../../system/issue");
 const TPL_FASTFETCH_LOGO: &str = include_str!("../../system/fastfetch/logo.txt");
+const TPL_FASTFETCH_LOGO_SMALL: &str = include_str!("../../system/fastfetch/logo-small.txt");
+const TPL_FASTFETCH_LOGO_MEDIUM: &str = include_str!("../../system/fastfetch/logo-medium.txt");
+const TPL_FASTFETCH_LOGO_LARGE: &str = include_str!("../../system/fastfetch/logo-large.txt");
 const TPL_FASTFETCH_CONF: &str = include_str!("../../system/fastfetch/config.jsonc");
+const TPL_FASTFETCH_CONF_SMALL: &str = include_str!("../../system/fastfetch/config-small.jsonc");
+const TPL_FASTFETCH_CONF_MEDIUM: &str = include_str!("../../system/fastfetch/config-medium.jsonc");
+const TPL_FASTFETCH_CONF_LARGE: &str = include_str!("../../system/fastfetch/config-large.jsonc");
+const TPL_FASTFETCH_PROFILE: &str = include_str!("../../system/fastfetch/kyokai-fastfetch.sh");
 const TPL_ZRAM_CONF: &str = include_str!("../../system/systemd/zram-generator.conf");
 const TPL_JOURNALD_CONF: &str = include_str!("../../system/systemd/journald.conf.d/00-kyokai.conf");
 const TPL_COREDUMP_CONF: &str = include_str!("../../system/systemd/coredump.conf.d/00-kyokai.conf");
@@ -32,6 +41,7 @@ const TPL_IWD_CONF: &str = include_str!("../../system/iwd/main.conf");
 const TPL_BOOTSPACE_HOOK: &str = include_str!("../../system/pacman.d/hooks/80-kyokai-bootspace.hook");
 const TPL_LIMINE_HOOK: &str = include_str!("../../system/pacman.d/hooks/90-kyokai-limine.hook");
 const TPL_PACCACHE_HOOK: &str = include_str!("../../system/pacman.d/hooks/95-kyokai-paccache.hook");
+const TPL_OS_RELEASE_HOOK: &str = include_str!("../../system/pacman.d/hooks/96-kyokai-os-release.hook");
 const TPL_OVL_INSTALL: &str = include_str!("../../system/initcpio/install/btrfs-ro-overlay");
 const TPL_OVL_HOOK: &str = include_str!("../../system/initcpio/hooks/btrfs-ro-overlay");
 const TPL_SCRUB_SVC: &str = include_str!("../../system/systemd/timers/kyokai-btrfs-scrub.service");
@@ -360,16 +370,9 @@ pub fn run_install(
     if include_lts && !pkgs.contains(&"linux-lts") {
         pkgs.push("linux-lts");
     }
-    for p in gpu_packages(config.gpu, config.kernel) {
+    for p in resolve_gpu_packages(config.gpu, config.kernel, include_lts) {
         if !pkgs.contains(&p) {
             pkgs.push(p);
-        }
-    }
-    if include_lts {
-        for p in gpu_packages(config.gpu, KernelChoice::LinuxLts) {
-            if !pkgs.contains(&p) {
-                pkgs.push(p);
-            }
         }
     }
     if config.gaming_preset {
@@ -513,7 +516,10 @@ pub fn run_install(
         write_target("/etc/locale.gen", "en_US.UTF-8 UTF-8\n")?;
         write_target("/etc/locale.conf", "LANG=en_US.UTF-8\n")?;
         write_target("/etc/vconsole.conf", "KEYMAP=us\n")?;
-        write_target("/etc/os-release", TPL_OS_RELEASE)?;
+        write_target("/usr/share/kyokai/os-release", TPL_OS_RELEASE)?;
+        write_target("/usr/share/kyokai/lsb-release", TPL_LSB_RELEASE)?;
+        write_target("/usr/share/kyokai/issue", TPL_ISSUE)?;
+        write_target("/usr/lib/os-release", TPL_OS_RELEASE)?;
         write_target("/etc/lsb-release", TPL_LSB_RELEASE)?;
         write_target("/etc/issue", TPL_ISSUE)?;
         write_target("/etc/motd", "KyokaiLinux :: run kyokai-doctor\n")?;
@@ -575,16 +581,23 @@ pub fn run_install(
                 write_target("/etc/iwd/main.conf", TPL_IWD_CONF)?;
                 write_target(
                     "/etc/systemd/network/20-wired.network",
-                    "[Match]\nName=en* eth*\n\n[Link]\nMACAddressPolicy=random\n\n[Network]\nDHCP=yes\nIPv6PrivacyExtensions=yes\nIgnoreCarrierLoss=3s\n\n[DHCPv4]\nRouteMetric=100\n",
+                    "[Match]\nName=en* eth*\n\n[Link]\nMACAddressPolicy=persistent\n\n[Network]\nDHCP=yes\nIPv6PrivacyExtensions=yes\nIgnoreCarrierLoss=3s\n\n[DHCPv4]\nRouteMetric=100\n",
                 )?;
                 write_target(
                     "/etc/systemd/network/25-wireless.network",
-                    "[Match]\nName=wl*\n\n[Link]\nMACAddressPolicy=random\n\n[Network]\nDHCP=yes\nIPv6PrivacyExtensions=yes\n\n[DHCPv4]\nRouteMetric=600\n",
+                    "[Match]\nName=wl*\n\n[Link]\nMACAddressPolicy=none\n\n[Network]\nDHCP=yes\nIPv6PrivacyExtensions=yes\n\n[DHCPv4]\nRouteMetric=600\n",
                 )?;
             }
         }
         write_target("/etc/kyokai/logo.txt", TPL_FASTFETCH_LOGO)?;
+        write_target("/etc/kyokai/logo-small.txt", TPL_FASTFETCH_LOGO_SMALL)?;
+        write_target("/etc/kyokai/logo-medium.txt", TPL_FASTFETCH_LOGO_MEDIUM)?;
+        write_target("/etc/kyokai/logo-large.txt", TPL_FASTFETCH_LOGO_LARGE)?;
         write_target("/etc/fastfetch/config.jsonc", TPL_FASTFETCH_CONF)?;
+        write_target("/etc/fastfetch/config-small.jsonc", TPL_FASTFETCH_CONF_SMALL)?;
+        write_target("/etc/fastfetch/config-medium.jsonc", TPL_FASTFETCH_CONF_MEDIUM)?;
+        write_target("/etc/fastfetch/config-large.jsonc", TPL_FASTFETCH_CONF_LARGE)?;
+        write_target("/etc/profile.d/kyokai-fastfetch.sh", TPL_FASTFETCH_PROFILE)?;
         write_target("/etc/skel/.config/fastfetch/config.jsonc", TPL_FASTFETCH_CONF)?;
         write_target(
             "/etc/skel/.bashrc",
@@ -601,6 +614,7 @@ pub fn run_install(
         write_target("/etc/pacman.d/hooks/80-kyokai-bootspace.hook", TPL_BOOTSPACE_HOOK)?;
         write_target("/etc/pacman.d/hooks/90-kyokai-limine.hook", TPL_LIMINE_HOOK)?;
         write_target("/etc/pacman.d/hooks/95-kyokai-paccache.hook", TPL_PACCACHE_HOOK)?;
+        write_target("/etc/pacman.d/hooks/96-kyokai-os-release.hook", TPL_OS_RELEASE_HOOK)?;
         write_target("/etc/systemd/system/kyokai-btrfs-scrub.service", TPL_SCRUB_SVC)?;
         write_target("/etc/systemd/system/kyokai-btrfs-scrub.timer", TPL_SCRUB_TMR)?;
         write_target("/etc/systemd/system/kyokai-btrfs-balance.service", TPL_BAL_SVC)?;

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 pub const OS_NAME: &str = "KyokaiLinux";
 pub const MIN_ROOT_BYTES: u64 = 16 * 1024 * 1024 * 1024;
-pub const ESP_SIZE_MIB: u64 = 512;
+pub const ESP_SIZE_MIB: u64 = 1024;
 pub const BIOS_BOOT_MIB: u64 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,6 +150,45 @@ impl NetworkStack {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GpuVendor {
+    Amd,
+    Intel,
+    Nvidia,
+    HybridIntelNvidia,
+    HybridAmdNvidia,
+    Vm,
+    Generic,
+}
+
+impl GpuVendor {
+    pub const ALL: [GpuVendor; 7] = [
+        Self::Amd,
+        Self::Intel,
+        Self::Nvidia,
+        Self::HybridIntelNvidia,
+        Self::HybridAmdNvidia,
+        Self::Vm,
+        Self::Generic,
+    ];
+
+    pub fn choices(self) -> &'static [GpuChoice] {
+        match self {
+            Self::Amd => &[GpuChoice::Amd],
+            Self::Intel => &[GpuChoice::IntelModern, GpuChoice::IntelLegacy],
+            Self::Nvidia => &[GpuChoice::NvidiaOpen, GpuChoice::NvidiaNouveau],
+            Self::HybridIntelNvidia => &[GpuChoice::HybridIntelNvidia],
+            Self::HybridAmdNvidia => &[GpuChoice::HybridAmdNvidia],
+            Self::Vm => &[
+                GpuChoice::QemuVirtio,
+                GpuChoice::VmwareSvga,
+                GpuChoice::VirtualBox,
+            ],
+            Self::Generic => &[GpuChoice::Basic],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GpuChoice {
     Amd,
     IntelModern,
@@ -165,19 +204,17 @@ pub enum GpuChoice {
 }
 
 impl GpuChoice {
-    pub const ALL: [GpuChoice; 11] = [
-        Self::Amd,
-        Self::IntelModern,
-        Self::IntelLegacy,
-        Self::NvidiaOpen,
-        Self::NvidiaNouveau,
-        Self::HybridIntelNvidia,
-        Self::HybridAmdNvidia,
-        Self::QemuVirtio,
-        Self::VmwareSvga,
-        Self::VirtualBox,
-        Self::Basic,
-    ];
+    pub fn vendor(self) -> GpuVendor {
+        match self {
+            Self::Amd => GpuVendor::Amd,
+            Self::IntelModern | Self::IntelLegacy => GpuVendor::Intel,
+            Self::NvidiaOpen | Self::NvidiaNouveau => GpuVendor::Nvidia,
+            Self::HybridIntelNvidia => GpuVendor::HybridIntelNvidia,
+            Self::HybridAmdNvidia => GpuVendor::HybridAmdNvidia,
+            Self::QemuVirtio | Self::VmwareSvga | Self::VirtualBox => GpuVendor::Vm,
+            Self::Basic => GpuVendor::Generic,
+        }
+    }
 
     pub fn label(self) -> &'static str {
         match self {

@@ -1,0 +1,99 @@
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  "logo": {
+    "type": "file",
+    "source": "/etc/kyokai/logo-large.txt",
+    "padding": {
+      "top": 0,
+      "left": 1,
+      "right": 4
+    },
+    "color": {
+      "1": "38;2;229;229;229"
+    }
+  },
+  "display": {
+    "separator": " :: ",
+    "color": {
+      "keys": "38;2;140;140;148",
+      "title": "38;2;255;255;255",
+      "separator": "38;2;96;96;104",
+      "output": "38;2;229;229;229"
+    }
+  },
+  "modules": [
+    {
+      "type": "custom",
+      "format": ""
+    },
+    {
+      "type": "custom",
+      "format": "Kyōkai [境界]"
+    },
+    {
+      "type": "separator",
+      "string": "─"
+    },
+    {
+      "type": "os",
+      "key": "OS"
+    },
+    {
+      "type": "kernel",
+      "key": "Kernel"
+    },
+    {
+      "type": "uptime",
+      "key": "Uptime"
+    },
+    {
+      "type": "packages",
+      "key": "Packages"
+    },
+    {
+      "type": "shell",
+      "key": "Shell"
+    },
+    {
+      "type": "terminal",
+      "key": "Terminal"
+    },
+    {
+      "type": "wm",
+      "key": "WM / DE"
+    },
+    {
+      "type": "cpu",
+      "key": "CPU"
+    },
+    {
+      "type": "gpu",
+      "key": "GPU"
+    },
+    {
+      "type": "memory",
+      "key": "Memory"
+    },
+    {
+      "type": "swap",
+      "key": "Swap"
+    },
+    {
+      "type": "disk",
+      "key": "Disk",
+      "folders": "/"
+    },
+    {
+      "type": "locale",
+      "key": "Locale"
+    },
+    {
+      "type": "custom",
+      "format": "────────────────────────────"
+    },
+    {
+      "type": "custom",
+      "format": "btrfs zstd:3  ·  limine"
+    }
+  ]
+}

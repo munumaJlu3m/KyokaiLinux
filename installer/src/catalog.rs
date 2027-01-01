@@ -487,10 +487,10 @@ pub fn resolve_desktop_selection(ids: &[String]) -> (Vec<&'static str>, Option<&
                 pkgs.push(p);
             }
         }
-        if let Some(dm) = d.display_manager {
-            if !candidate_dms.contains(&dm) {
-                candidate_dms.push(dm);
-            }
+        if let Some(dm) = d.display_manager
+            && !candidate_dms.contains(&dm)
+        {
+            candidate_dms.push(dm);
         }
         if greetd_cmd.is_none() {
             greetd_cmd = match d.id {
@@ -520,6 +520,42 @@ pub fn find_desktop(id: &str) -> &'static DesktopEntry {
         .iter()
         .find(|d| d.id == id)
         .unwrap_or(&DESKTOPS[0])
+}
+
+pub fn resolve_gpu_packages(
+    choice: GpuChoice,
+    kernel: KernelChoice,
+    include_lts: bool,
+) -> Vec<&'static str> {
+    let uses_nvidia_open = matches!(
+        choice,
+        GpuChoice::NvidiaOpen | GpuChoice::HybridIntelNvidia | GpuChoice::HybridAmdNvidia
+    );
+    if !include_lts || kernel == KernelChoice::LinuxLts || !uses_nvidia_open {
+        return gpu_packages(choice, kernel);
+    }
+    let mut pkgs = Vec::new();
+    match choice {
+        GpuChoice::HybridIntelNvidia => {
+            pkgs.extend(["mesa", "vulkan-intel", "intel-media-driver"]);
+        }
+        GpuChoice::HybridAmdNvidia => {
+            pkgs.extend(["mesa", "vulkan-radeon", "xf86-video-amdgpu"]);
+        }
+        _ => {}
+    }
+    pkgs.push(kernel.headers_package());
+    pkgs.push(KernelChoice::LinuxLts.headers_package());
+    pkgs.extend([
+        "nvidia-open-dkms",
+        "nvidia-utils",
+        "nvidia-settings",
+        "libva-nvidia-driver",
+    ]);
+    if choice == GpuChoice::NvidiaOpen {
+        pkgs.push("mesa");
+    }
+    pkgs
 }
 
 pub fn gpu_packages(choice: GpuChoice, kernel: KernelChoice) -> Vec<&'static str> {

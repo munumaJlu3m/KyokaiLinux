@@ -1,3 +1,5 @@
+use crate::model::{GpuChoice, GpuVendor};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiLang {
     En,
@@ -40,7 +42,9 @@ pub struct Strings {
     pub step_disk: &'static str,
     pub step_kernel: &'static str,
     pub step_lts_backup: &'static str,
+    pub step_gpu_vendor: &'static str,
     pub step_gpu: &'static str,
+    pub gpu_detected: &'static str,
     pub step_env: &'static str,
     pub step_hostname: &'static str,
     pub step_username: &'static str,
@@ -121,7 +125,9 @@ const EN: Strings = Strings {
     step_disk: "Where to install?",
     step_kernel: "Kernel",
     step_lts_backup: "Add backup linux-lts kernel?",
+    step_gpu_vendor: "Which GPU do you have?",
     step_gpu: "Graphics driver",
+    gpu_detected: "Detected",
     step_env: "Environments (Space to toggle)",
     step_hostname: "Computer name",
     step_username: "Username",
@@ -186,13 +192,14 @@ const EN: Strings = Strings {
     done_failed: "Failed and rolled back:",
     yes_no: "y / n",
 };
-
 const RU: Strings = Strings {
     step_language: "Язык",
     step_disk: "Куда установить?",
     step_kernel: "Ядро",
     step_lts_backup: "Добавить запасное linux-lts?",
-    step_gpu: "Видеокарта",
+    step_gpu_vendor: "Какая у вас видеокарта?",
+    step_gpu: "Драйвер видеокарты",
+    gpu_detected: "Найдено",
     step_env: "Окружения (Пробел — отметить)",
     step_hostname: "Имя компьютера",
     step_username: "Имя пользователя",
@@ -257,13 +264,14 @@ const RU: Strings = Strings {
     done_failed: "Ошибка, откат выполнен:",
     yes_no: "y / n",
 };
-
 const JA: Strings = Strings {
     step_language: "言語",
     step_disk: "インストール先",
     step_kernel: "カーネル",
     step_lts_backup: "予備の linux-lts を追加しますか？",
+    step_gpu_vendor: "お使いの GPU はどれですか？",
     step_gpu: "GPU ドライバ",
+    gpu_detected: "検出済み",
     step_env: "環境 (Space で複数選択)",
     step_hostname: "ホスト名",
     step_username: "ユーザー名",
@@ -328,13 +336,14 @@ const JA: Strings = Strings {
     done_failed: "失敗したため復元:",
     yes_no: "y / n",
 };
-
 const ES: Strings = Strings {
     step_language: "Idioma",
     step_disk: "Dónde instalar",
     step_kernel: "Kernel",
     step_lts_backup: "¿Añadir kernel linux-lts de respaldo?",
+    step_gpu_vendor: "¿Qué GPU tienes?",
     step_gpu: "Controlador GPU",
+    gpu_detected: "Detectado",
     step_env: "Entornos (Espacio para marcar)",
     step_hostname: "Nombre del equipo",
     step_username: "Usuario",
@@ -399,13 +408,14 @@ const ES: Strings = Strings {
     done_failed: "Error, revertido:",
     yes_no: "y / n",
 };
-
 const ZH: Strings = Strings {
     step_language: "语言",
     step_disk: "安装位置",
     step_kernel: "内核",
     step_lts_backup: "是否同时安装备用 linux-lts？",
+    step_gpu_vendor: "你使用的是哪种显卡？",
     step_gpu: "显卡驱动",
+    gpu_detected: "已检测",
     step_env: "环境 (空格多选)",
     step_hostname: "主机名",
     step_username: "用户名",
@@ -470,3 +480,101 @@ const ZH: Strings = Strings {
     done_failed: "失败并已回滚:",
     yes_no: "y / n",
 };
+
+pub fn gpu_vendor_label(lang: UiLang, vendor: GpuVendor) -> &'static str {
+    match (lang, vendor) {
+        (_, GpuVendor::Amd) => "AMD Radeon",
+        (_, GpuVendor::Intel) => "Intel",
+        (_, GpuVendor::Nvidia) => "NVIDIA",
+        (UiLang::Ru, GpuVendor::HybridIntelNvidia) => "Гибрид: Intel + NVIDIA",
+        (UiLang::Ja, GpuVendor::HybridIntelNvidia) => "ハイブリッド: Intel + NVIDIA",
+        (UiLang::Es, GpuVendor::HybridIntelNvidia) => "Híbrido: Intel + NVIDIA",
+        (UiLang::Zh, GpuVendor::HybridIntelNvidia) => "混合显卡: Intel + NVIDIA",
+        (_, GpuVendor::HybridIntelNvidia) => "Hybrid: Intel + NVIDIA",
+        (UiLang::Ru, GpuVendor::HybridAmdNvidia) => "Гибрид: AMD + NVIDIA",
+        (UiLang::Ja, GpuVendor::HybridAmdNvidia) => "ハイブリッド: AMD + NVIDIA",
+        (UiLang::Es, GpuVendor::HybridAmdNvidia) => "Híbrido: AMD + NVIDIA",
+        (UiLang::Zh, GpuVendor::HybridAmdNvidia) => "混合显卡: AMD + NVIDIA",
+        (_, GpuVendor::HybridAmdNvidia) => "Hybrid: AMD + NVIDIA",
+        (UiLang::Ru, GpuVendor::Vm) => "Виртуальная машина",
+        (UiLang::Ja, GpuVendor::Vm) => "仮想マシン",
+        (UiLang::Es, GpuVendor::Vm) => "Máquina virtual",
+        (UiLang::Zh, GpuVendor::Vm) => "虚拟机",
+        (_, GpuVendor::Vm) => "Virtual Machine",
+        (UiLang::Ru, GpuVendor::Generic) => "Базовый / другое",
+        (UiLang::Ja, GpuVendor::Generic) => "汎用 / その他",
+        (UiLang::Es, GpuVendor::Generic) => "Básico / otro",
+        (UiLang::Zh, GpuVendor::Generic) => "通用 / 其他",
+        (_, GpuVendor::Generic) => "Basic / Other",
+    }
+}
+
+pub fn gpu_hint(lang: UiLang, choice: GpuChoice) -> &'static str {
+    match (lang, choice) {
+        (UiLang::Ru, GpuChoice::Amd) => "Открытый драйвер Mesa/RADV + VA-API для всех Radeon.",
+        (UiLang::Ja, GpuChoice::Amd) => "すべての Radeon 向けのオープンソース Mesa/RADV。",
+        (UiLang::Es, GpuChoice::Amd) => "Controlador abierto Mesa/RADV para todas las Radeon.",
+        (UiLang::Zh, GpuChoice::Amd) => "适用于所有 Radeon 显卡的开源 Mesa/RADV 驱动。",
+        (_, GpuChoice::Amd) => "Open-source Mesa/RADV driver for all AMD Radeon GPUs.",
+
+        (UiLang::Ru, GpuChoice::IntelModern) => "Ноутбуки и ПК от Broadwell (2015+), Xe и Arc.",
+        (UiLang::Ja, GpuChoice::IntelModern) => "Broadwell (2015+)・Xe・Arc 向け intel-media-driver。",
+        (UiLang::Es, GpuChoice::IntelModern) => "Intel Broadwell (2015+), Xe y Arc.",
+        (UiLang::Zh, GpuChoice::IntelModern) => "适用于 Broadwell (2015+)、Xe 与 Arc 显卡。",
+        (_, GpuChoice::IntelModern) => "Broadwell (2015+), Intel Xe, and Arc (intel-media-driver).",
+
+        (UiLang::Ru, GpuChoice::IntelLegacy) => "Старые Intel Core 2–4 поколения (Sandy/Ivy/Haswell).",
+        (UiLang::Ja, GpuChoice::IntelLegacy) => "古い Intel 第2〜4世代向け libva-intel-driver。",
+        (UiLang::Es, GpuChoice::IntelLegacy) => "Intel antiguos Gen4-Gen7 (Sandy/Ivy/Haswell).",
+        (UiLang::Zh, GpuChoice::IntelLegacy) => "适用于较老的 Intel 第 4-7 代核显。",
+        (_, GpuChoice::IntelLegacy) => "Older Intel Gen4-Gen7 GPUs (Sandy/Ivy/Haswell).",
+
+        (UiLang::Ru, GpuChoice::NvidiaOpen) => "RTX 20/30/40/50 и GTX 16 (с LTS ставит DKMS).",
+        (UiLang::Ja, GpuChoice::NvidiaOpen) => "RTX 20/30/40/50・GTX 16 向け公式オープンモジュール。",
+        (UiLang::Es, GpuChoice::NvidiaOpen) => "RTX 20/30/40/50 y GTX 16 (usa DKMS con LTS).",
+        (UiLang::Zh, GpuChoice::NvidiaOpen) => "适用于 RTX 20/30/40/50 与 GTX 16（含 LTS 时使用 DKMS）。",
+        (_, GpuChoice::NvidiaOpen) => "RTX 20/30/40/50 and GTX 16 (DKMS when paired with LTS).",
+
+        (UiLang::Ru, GpuChoice::NvidiaNouveau) => "Старые GTX 700/900/1000 или открытый NVK/Nouveau.",
+        (UiLang::Ja, GpuChoice::NvidiaNouveau) => "旧世代 GTX 700/900/1000 やオープンソースドライバ向け。",
+        (UiLang::Es, GpuChoice::NvidiaNouveau) => "GTX 700/900/1000 antiguas o driver abierto NVK/Nouveau.",
+        (UiLang::Zh, GpuChoice::NvidiaNouveau) => "适用于旧款 GTX 700/900/1000 或开源 NVK/Nouveau。",
+        (_, GpuChoice::NvidiaNouveau) => "Older GTX 700/900/1000 GPUs or open-source Nouveau/NVK.",
+
+        (UiLang::Ru, GpuChoice::HybridIntelNvidia) => "Ноутбук Intel + дискретная RTX/GTX 16.",
+        (UiLang::Ja, GpuChoice::HybridIntelNvidia) => "Intel 内蔵 + RTX/GTX 16 搭載ノート向け。",
+        (UiLang::Es, GpuChoice::HybridIntelNvidia) => "Portátil Intel + RTX/GTX 16 dedicada.",
+        (UiLang::Zh, GpuChoice::HybridIntelNvidia) => "Intel 核显 + RTX/GTX 16 独显笔记本。",
+        (_, GpuChoice::HybridIntelNvidia) => "Laptops with Intel iGPU + NVIDIA RTX/GTX 16 dGPU.",
+
+        (UiLang::Ru, GpuChoice::HybridAmdNvidia) => "Ноутбук AMD Radeon + дискретная RTX/GTX 16.",
+        (UiLang::Ja, GpuChoice::HybridAmdNvidia) => "AMD 内蔵 + RTX/GTX 16 搭載ノート向け。",
+        (UiLang::Es, GpuChoice::HybridAmdNvidia) => "Portátil AMD Radeon + RTX/GTX 16 dedicada.",
+        (UiLang::Zh, GpuChoice::HybridAmdNvidia) => "AMD 核显 + RTX/GTX 16 独显笔记本。",
+        (_, GpuChoice::HybridAmdNvidia) => "Laptops with AMD Radeon iGPU + NVIDIA RTX/GTX 16 dGPU.",
+
+        (UiLang::Ru, GpuChoice::QemuVirtio) => "QEMU/KVM/virt-manager (guest agent + spice-vdagent).",
+        (UiLang::Ja, GpuChoice::QemuVirtio) => "QEMU/KVM ゲスト向け (qemu-guest-agent + spice)。",
+        (UiLang::Es, GpuChoice::QemuVirtio) => "QEMU/KVM (incluye guest agent y spice-vdagent).",
+        (UiLang::Zh, GpuChoice::QemuVirtio) => "QEMU/KVM 虚拟机（含 guest agent 与 spice）。",
+        (_, GpuChoice::QemuVirtio) => "QEMU/KVM with qemu-guest-agent and spice-vdagent.",
+
+        (UiLang::Ru, GpuChoice::VmwareSvga) => "VMware Workstation/Player (open-vm-tools).",
+        (UiLang::Ja, GpuChoice::VmwareSvga) => "VMware ゲスト向け (open-vm-tools)。",
+        (UiLang::Es, GpuChoice::VmwareSvga) => "VMware Workstation/Player (open-vm-tools).",
+        (UiLang::Zh, GpuChoice::VmwareSvga) => "VMware 虚拟机（含 open-vm-tools）。",
+        (_, GpuChoice::VmwareSvga) => "VMware Workstation/Player with open-vm-tools.",
+
+        (UiLang::Ru, GpuChoice::VirtualBox) => "Oracle VirtualBox (virtualbox-guest-utils).",
+        (UiLang::Ja, GpuChoice::VirtualBox) => "VirtualBox ゲスト向け (guest-utils)。",
+        (UiLang::Es, GpuChoice::VirtualBox) => "Oracle VirtualBox (virtualbox-guest-utils).",
+        (UiLang::Zh, GpuChoice::VirtualBox) => "VirtualBox 虚拟机（含 guest-utils）。",
+        (_, GpuChoice::VirtualBox) => "Oracle VirtualBox with virtualbox-guest-utils.",
+
+        (UiLang::Ru, GpuChoice::Basic) => "Универсальный программный рендер Mesa/llvmpipe.",
+        (UiLang::Ja, GpuChoice::Basic) => "汎用ソフトウェア描画 (Mesa/swrast)。",
+        (UiLang::Es, GpuChoice::Basic) => "Renderizado universal Mesa/llvmpipe.",
+        (UiLang::Zh, GpuChoice::Basic) => "通用 Mesa/llvmpipe 软件渲染。",
+        (_, GpuChoice::Basic) => "Generic Mesa software rendering fallback.",
+    }
+}

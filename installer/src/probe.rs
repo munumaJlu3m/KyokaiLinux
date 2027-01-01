@@ -92,12 +92,11 @@ pub fn detect_cpu_vendor() -> String {
 pub fn detect_total_ram_mib() -> u64 {
     let raw = fs::read_to_string("/proc/meminfo").unwrap_or_default();
     for line in raw.lines() {
-        if let Some(rest) = line.strip_prefix("MemTotal:") {
-            if let Some(kb_str) = rest.split_whitespace().next() {
-                if let Ok(kb) = kb_str.parse::<u64>() {
-                    return kb / 1024;
-                }
-            }
+        if let Some(rest) = line.strip_prefix("MemTotal:")
+            && let Some(kb_str) = rest.split_whitespace().next()
+            && let Ok(kb) = kb_str.parse::<u64>()
+        {
+            return kb / 1024;
         }
     }
     4096
@@ -248,25 +247,25 @@ pub fn list_timezones() -> Vec<String> {
                 continue;
             }
             let path = entry.path();
-            if path.is_dir() {
-                if let Ok(sub) = fs::read_dir(&path) {
-                    for s in sub.flatten() {
-                        let spath = s.path();
-                        let sname = s.file_name().to_string_lossy().to_string();
-                        if spath.is_file() {
-                            collected.push(format!("{}/{}", name, sname));
-                        } else if spath.is_dir() {
-                            if let Ok(sub2) = fs::read_dir(&spath) {
-                                for s2 in sub2.flatten() {
-                                    if s2.path().is_file() {
-                                        collected.push(format!(
-                                            "{}/{}/{}",
-                                            name,
-                                            sname,
-                                            s2.file_name().to_string_lossy()
-                                        ));
-                                    }
-                                }
+            if path.is_dir()
+                && let Ok(sub) = fs::read_dir(&path)
+            {
+                for s in sub.flatten() {
+                    let spath = s.path();
+                    let sname = s.file_name().to_string_lossy().to_string();
+                    if spath.is_file() {
+                        collected.push(format!("{}/{}", name, sname));
+                    } else if spath.is_dir()
+                        && let Ok(sub2) = fs::read_dir(&spath)
+                    {
+                        for s2 in sub2.flatten() {
+                            if s2.path().is_file() {
+                                collected.push(format!(
+                                    "{}/{}/{}",
+                                    name,
+                                    sname,
+                                    s2.file_name().to_string_lossy()
+                                ));
                             }
                         }
                     }
@@ -460,7 +459,10 @@ fn is_root() -> bool {
         .unwrap_or(false)
 }
 
-fn read_sfdisk_layout(disk_path: &str) -> Option<(String, u64, u64, u64, Vec<(String, u64, u64, String)>)> {
+type SfdiskPartitionRow = (String, u64, u64, String);
+type SfdiskLayout = (String, u64, u64, u64, Vec<SfdiskPartitionRow>);
+
+fn read_sfdisk_layout(disk_path: &str) -> Option<SfdiskLayout> {
     let output = Command::new("sfdisk")
         .args(["-J", disk_path])
         .output()
@@ -595,16 +597,16 @@ pub fn probe_disks(firmware: FirmwareMode) -> Vec<DiskInfo> {
             }
             let cpath = child.path.unwrap_or_else(|| format!("/dev/{}", child.name));
             let mut fstype = child.fstype.unwrap_or_default().to_lowercase();
-            if fstype.is_empty() {
-                if let Some(t) = get_blkid_tag(&cpath, "TYPE") {
-                    fstype = t.to_lowercase();
-                }
+            if fstype.is_empty()
+                && let Some(t) = get_blkid_tag(&cpath, "TYPE")
+            {
+                fstype = t.to_lowercase();
             }
             let mut part_label = child.label.unwrap_or_default();
-            if part_label.is_empty() {
-                if let Some(l) = get_blkid_tag(&cpath, "LABEL") {
-                    part_label = l;
-                }
+            if part_label.is_empty()
+                && let Some(l) = get_blkid_tag(&cpath, "LABEL")
+            {
+                part_label = l;
             }
             let part_type_raw = child.parttype.unwrap_or_default().to_lowercase();
             let sf_match = sf_map.iter().find(|(n, _, _, _)| n == &cpath);

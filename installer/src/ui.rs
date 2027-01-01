@@ -1,7 +1,7 @@
 use crate::catalog::{DESKTOPS, find_desktop};
-use crate::i18n::{UiLang, strings};
+use crate::i18n::{UiLang, gpu_hint, gpu_vendor_label, strings};
 use crate::mirror::format_speed;
-use crate::model::{GpuChoice, InstallTargetMode, KernelChoice, format_bytes};
+use crate::model::{GpuVendor, InstallTargetMode, KernelChoice, format_bytes};
 use crate::state::{App, Modal, Screen, TargetOption};
 use crate::theme;
 use ratatui::Frame;
@@ -31,6 +31,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Screen::Disk => draw_disk(frame, area, app),
         Screen::Kernel => draw_kernel(frame, area, app),
         Screen::LtsBackup => draw_lts_backup(frame, area, app),
+        Screen::GpuVendor => draw_gpu_vendor(frame, area, app),
         Screen::Gpu => draw_gpu(frame, area, app),
         Screen::Environment => draw_env(frame, area, app),
         Screen::Hostname => draw_text_input(
@@ -227,25 +228,93 @@ fn draw_kernel(frame: &mut Frame, area: Rect, app: &App) {
     );
 }
 
+fn draw_gpu_vendor(frame: &mut Frame, area: Rect, app: &App) {
+    let s = strings(app.lang);
+    let suggested_vendor = crate::probe::suggest_gpu_choice(&app.probe.gpus).vendor();
+    let extra = if !app.probe.gpus.is_empty() { 2 } else { 0 };
+    let rect = centered_box(area, 56, 12 + extra);
+    let body = draw_shell(frame, rect, app.screen.title(app.lang));
+    let parts = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(3), Constraint::Length(extra)])
+        .split(body);
+    let items: Vec<ListItem> = GpuVendor::ALL
+        .iter()
+        .map(|v| {
+            let tag = if *v == suggested_vendor { " (auto)" } else { "" };
+            ListItem::new(format!(" {}{}", gpu_vendor_label(app.lang, *v), tag))
+        })
+        .collect();
+    let mut state = ListState::default();
+    state.select(Some(app.gpu_vendor_cursor.min(items.len() - 1)));
+    frame.render_stateful_widget(
+        List::new(items)
+            .style(theme::base())
+            .highlight_style(theme::selected()),
+        parts[0],
+        &mut state,
+    );
+    if extra > 0 {
+        let detected = app
+            .probe
+            .gpus
+            .iter()
+            .map(|g| g.vendor.as_str())
+            .collect::<Vec<_>>()
+            .join(" + ");
+        frame.render_widget(
+            Paragraph::new(vec![
+                Line::from(""),
+                Line::from(Span::styled(
+                    format!(" {}: {}", s.gpu_detected, detected),
+                    theme::muted(),
+                )),
+            ]),
+            parts[1],
+        );
+    }
+}
+
 fn draw_gpu(frame: &mut Frame, area: Rect, app: &App) {
     let suggested = crate::probe::suggest_gpu_choice(&app.probe.gpus);
-    let rect = centered_box(area, 48, 16);
-    let body = draw_shell(frame, rect, app.screen.title(app.lang));
-    let items: Vec<ListItem> = GpuChoice::ALL
+    let choices = app.selected_gpu_vendor.choices();
+    let title = format!(
+        "{} — {}",
+        app.screen.title(app.lang),
+        gpu_vendor_label(app.lang, app.selected_gpu_vendor)
+    );
+    let list_h = (choices.len() as u16).max(2);
+    let rect = centered_box(area, 62, list_h + 8);
+    let body = draw_shell(frame, rect, &title);
+    let parts = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(2), Constraint::Length(3)])
+        .split(body);
+    let items: Vec<ListItem> = choices
         .iter()
         .map(|g| {
             let tag = if *g == suggested { " (auto)" } else { "" };
             ListItem::new(format!(" {}{}", g.label(), tag))
         })
         .collect();
+    let selected_idx = app.gpu_cursor.min(choices.len() - 1);
     let mut state = ListState::default();
-    state.select(Some(app.gpu_cursor));
+    state.select(Some(selected_idx));
     frame.render_stateful_widget(
         List::new(items)
             .style(theme::base())
             .highlight_style(theme::selected()),
-        body,
+        parts[0],
         &mut state,
+    );
+    let hint = gpu_hint(app.lang, choices[selected_idx]);
+    frame.render_widget(
+        Paragraph::new(vec![
+            Line::from(""),
+            Line::from(Span::styled(format!(" {}", hint), theme::muted())),
+        ])
+        .wrap(Wrap { trim: true }),
+        parts[1],
     );
 }
 

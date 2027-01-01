@@ -20,6 +20,7 @@ pub const KYOKAI_ALIASES: &[(&str, &str)] = &[
     ("kyokai-balance", "balance-smart"),
     ("kyokai-nodatacow", "nodatacow"),
     ("kyokai-welcome", "welcome"),
+    ("kyokai-fastfetch", "fastfetch"),
 ];
 
 pub const DEFAULT_MIRRORS: &[&str] = &[

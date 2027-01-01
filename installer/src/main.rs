@@ -167,10 +167,8 @@ fn handle_key(app: &mut App, code: KeyCode, mods: KeyModifiers) {
             KeyCode::Backspace => {
                 target.pop();
             }
-            KeyCode::Char(c) => {
-                if target.len() < 48 {
-                    target.push(c);
-                }
+            KeyCode::Char(c) if target.len() < 48 => {
+                target.push(c);
             }
             _ => {}
         }

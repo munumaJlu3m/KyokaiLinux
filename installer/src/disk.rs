@@ -333,12 +333,11 @@ fn next_free_gpt_number(disk_path: &str) -> Result<u32, String> {
             after_header = true;
             continue;
         }
-        if after_header {
-            if let Some(tok) = line.split_whitespace().next() {
-                if let Ok(n) = tok.parse::<u32>() {
-                    used.push(n);
-                }
-            }
+        if after_header
+            && let Some(tok) = line.split_whitespace().next()
+            && let Ok(n) = tok.parse::<u32>()
+        {
+            used.push(n);
         }
     }
     for n in 1..=128 {

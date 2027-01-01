@@ -76,7 +76,7 @@ pub fn rank_mirrors(candidates: &[String], top_n: usize) -> Vec<RankedMirror> {
             ranked.push(res);
         }
     }
-    ranked.sort_by(|a, b| b.speed_bps.cmp(&a.speed_bps));
+    ranked.sort_by_key(|a| std::cmp::Reverse(a.speed_bps));
     ranked.truncate(top_n.max(1));
     ranked
 }

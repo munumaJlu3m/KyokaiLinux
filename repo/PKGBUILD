@@ -17,6 +17,9 @@ backup=(
     'etc/systemd/coredump.conf.d/00-kyokai.conf'
     'etc/systemd/logind.conf.d/00-kyokai.conf'
     'etc/fastfetch/config.jsonc'
+    'etc/fastfetch/config-small.jsonc'
+    'etc/fastfetch/config-medium.jsonc'
+    'etc/fastfetch/config-large.jsonc'
     'etc/NetworkManager/conf.d/30-kyokai-mac-rand.conf'
     'etc/iwd/main.conf'
 )
@@ -29,7 +32,7 @@ build() {
 package() {
     local root="$startdir/.."
     install -Dm755 "$srcdir/target/release/kyokai-ctl" "$pkgdir/usr/local/bin/kyokai-ctl"
-    for cmd in kyokai-update kyokai-status kyokai-doctor kyokai-clean kyokai-export kyokai-restore kyokai-rollback kyokai-mirrors kyokai-limine kyokai-boot-repair kyokai-news kyokai-balance kyokai-nodatacow kyokai-welcome; do
+    for cmd in kyokai-update kyokai-status kyokai-doctor kyokai-clean kyokai-export kyokai-restore kyokai-rollback kyokai-mirrors kyokai-limine kyokai-boot-repair kyokai-news kyokai-balance kyokai-nodatacow kyokai-welcome kyokai-fastfetch; do
         ln -sf /usr/local/bin/kyokai-ctl "$pkgdir/usr/local/bin/$cmd"
     done
     install -Dm644 "$root/system/os-release" "$pkgdir/usr/share/kyokai/os-release"
@@ -39,12 +42,20 @@ package() {
     install -Dm644 "$root/system/NetworkManager/conf.d/30-kyokai-mac-rand.conf" "$pkgdir/etc/NetworkManager/conf.d/30-kyokai-mac-rand.conf"
     install -Dm644 "$root/system/iwd/main.conf" "$pkgdir/etc/iwd/main.conf"
     install -Dm644 "$root/system/fastfetch/config.jsonc" "$pkgdir/etc/fastfetch/config.jsonc"
+    install -Dm644 "$root/system/fastfetch/config-small.jsonc" "$pkgdir/etc/fastfetch/config-small.jsonc"
+    install -Dm644 "$root/system/fastfetch/config-medium.jsonc" "$pkgdir/etc/fastfetch/config-medium.jsonc"
+    install -Dm644 "$root/system/fastfetch/config-large.jsonc" "$pkgdir/etc/fastfetch/config-large.jsonc"
+    install -Dm644 "$root/system/fastfetch/kyokai-fastfetch.sh" "$pkgdir/etc/profile.d/kyokai-fastfetch.sh"
     install -Dm644 "$root/system/fastfetch/logo.txt" "$pkgdir/etc/kyokai/logo.txt"
+    install -Dm644 "$root/system/fastfetch/logo-small.txt" "$pkgdir/etc/kyokai/logo-small.txt"
+    install -Dm644 "$root/system/fastfetch/logo-medium.txt" "$pkgdir/etc/kyokai/logo-medium.txt"
+    install -Dm644 "$root/system/fastfetch/logo-large.txt" "$pkgdir/etc/kyokai/logo-large.txt"
     install -Dm644 "$root/system/initcpio/install/btrfs-ro-overlay" "$pkgdir/etc/initcpio/install/btrfs-ro-overlay"
     install -Dm644 "$root/system/initcpio/hooks/btrfs-ro-overlay" "$pkgdir/etc/initcpio/hooks/btrfs-ro-overlay"
     install -Dm644 "$root/system/pacman.d/hooks/80-kyokai-bootspace.hook" "$pkgdir/etc/pacman.d/hooks/80-kyokai-bootspace.hook"
     install -Dm644 "$root/system/pacman.d/hooks/90-kyokai-limine.hook" "$pkgdir/etc/pacman.d/hooks/90-kyokai-limine.hook"
     install -Dm644 "$root/system/pacman.d/hooks/95-kyokai-paccache.hook" "$pkgdir/etc/pacman.d/hooks/95-kyokai-paccache.hook"
+    install -Dm644 "$root/system/pacman.d/hooks/96-kyokai-os-release.hook" "$pkgdir/etc/pacman.d/hooks/96-kyokai-os-release.hook"
     install -Dm644 "$root/system/sysctl.d/99-kyokai.conf" "$pkgdir/etc/sysctl.d/99-kyokai.conf"
     install -Dm644 "$root/system/systemd/zram-generator.conf" "$pkgdir/etc/systemd/zram-generator.conf"
     install -Dm644 "$root/system/systemd/journald.conf.d/00-kyokai.conf" "$pkgdir/etc/systemd/journald.conf.d/00-kyokai.conf"

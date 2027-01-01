@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = filesystem
+
+[Action]
+Description = Restoring KyokaiLinux os-release branding...
+When = PostTransaction
+Exec = /usr/bin/install -Dm644 /usr/share/kyokai/os-release /usr/lib/os-release

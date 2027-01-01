@@ -1,377 +1,484 @@
 const HANDBOOK = {
   en: {
     navLabel: "Contents",
-    pill: "KyokaiLinux 1.1.1 · Btrfs zstd:3 · Limine",
-    lead: "A clean Arch Linux fork tuned for low RAM, gaming responsiveness, and years of clutter-free operation. Monochrome step-by-step installer, safe Windows dual-boot, and direct GitHub updates.",
+    meta: "v1.1.1 · x86_64 · ~678 MiB ISO · Btrfs zstd:3 · Limine",
+    lead: "Minimalist Arch Linux fork built around low RAM usage, clean defaults, safe Windows dual-boot, and a strict black-and-white console installer. Zero visual bloat.",
+    ctaDownload: "Download v1.1.1 ISO",
     ctaGithub: "GitHub",
-    ctaTelegram: "Telegram",
     ctaScreens: "Screenshots",
+    ctaTelegram: "Telegram",
     themeLight: "Light",
     themeDark: "Dark",
+    copy: "Copy",
+    copied: "Copied",
     sections: [
       {
         id: "overview",
         title: "Overview",
         paragraphs: [
-          "KyokaiLinux is Arch Linux stripped to practical defaults. The live ISO stays around 544 MiB with zstd level 22 SquashFS compression, split network firmware, and no GUI bloat.",
-          "The installed OS uses en_US.UTF-8 with wqy-microhei bundled so desktop terminals render CJK glyphs cleanly. The installer and this handbook support five languages."
+          "KyokaiLinux is an Arch Linux base trimmed down to practical defaults. The hybrid BIOS/UEFI Limine live ISO is ~678 MiB compressed with zstd level 22 SquashFS and split firmware packages.",
+          "Installed systems use en_US.UTF-8 with wqy-microhei included so desktop terminals render CJK glyphs cleanly. A new 3-size responsive Braille fastfetch logo (small, medium, large) switches automatically based on terminal dimensions."
+        ],
+        bullets: [
+          "1024 MiB EFI System Partition (ESP_SIZE_MIB = 1024) so two kernels, initramfs, and fallback images fit comfortably.",
+          "Btrfs subvolumes: @, @home, @log, @pkg, and optional @snapshots with noatime,compress=zstd:3,space_cache=v2.",
+          "Monochrome Limine bootloader with 2-second timeout, Snapper entries via btrfs-ro-overlay, and an in-RAM rescue shell (break=premount).",
+          "Pacman hook 96-kyokai-os-release.hook restores KyokaiLinux branding in /usr/lib/os-release after filesystem upgrades."
         ]
       },
       {
         id: "installer",
         title: "Step-by-step installer",
         bullets: [
-          "One question per screen inside a centered black-and-white dialog — no ASCII art or bottom hint clutter.",
-          "Kernels: linux, linux-zen, linux-lts, or linux-cachyos (with optional backup linux-lts safety net).",
-          "Multi-select environments: pick one or several of 34 DEs/WMs (Space toggles, Enter continues). Only one display manager is enabled to avoid conflicts.",
-          "Two-step timezone picker: choose continent/region first, then city (or UTC directly).",
-          "Network stack choice: NetworkManager (default) or systemd-networkd + iwd (saves ~35-50 MiB RAM on desktops).",
-          "Optional Gaming preset: enables [multilib] and installs gamemode, mangohud, lib32 Vulkan/GPU libraries, and scx-scheds (on linux-cachyos).",
-          "Download mirrors ranked by real 2 MiB download speed (MB/s), not HEAD ping.",
-          "Safe Windows dual-boot: leaves Windows NTFS, Recovery, and ESP untouched, and restores partition table backups on cancel or error."
+          "Centered black-and-white dialog (kyokai install) with one question per screen in 5 languages (EN, RU, JA, ES, ZH).",
+          "Disk modes: Install alongside Windows, Use free space, Use partition, Erase entire disk, or cfdisk. Windows NTFS, Recovery, and ESP remain untouched; partition tables roll back on cancel or error.",
+          "Kernels: linux, linux-zen, linux-lts, or linux-cachyos, with optional backup linux-lts safety net.",
+          "Two-step GPU picker: choose hardware vendor first (AMD, Intel, NVIDIA, Hybrid Intel+NVIDIA, Hybrid AMD+NVIDIA, VM, Basic), then choose only matching drivers with short explanations.",
+          "Multi-select environments: 34 DEs/WMs (Space toggles, Enter continues). Only one display manager is enabled to avoid systemd conflicts.",
+          "Two-step continent → city timezone picker (or UTC), NetworkManager vs systemd-networkd + iwd, optional Gaming preset ([multilib] + gamemode + mangohud + lib32), and real 2 MiB download speed mirror ranking."
         ]
       },
       {
-        id: "kernels",
-        title: "Kernels & custom gaming build",
-        bullets: [
-          "linux — stock Arch kernel, broadest compatibility, prebuilt nvidia-open.",
-          "linux-zen — desktop latency tuning; uses nvidia-open-dkms on NVIDIA.",
-          "linux-lts — long-term stability branch with nvidia-open-lts.",
-          "linux-cachyos — BORE scheduler, HZ=1000, MGLRU, NTSYNC, BBR, and prebuilt linux-cachyos-nvidia-open.",
-          "Personal gaming recipe: kernel/gaming-10400f/config.fragment + scripts/build-gaming-kernel.sh (and manual GitHub Actions workflow build-gaming-kernel.yml) tuned for desktop i5-10400F, RTX 3050, 16 GB RAM, and wired Ethernet."
-        ]
+        id: "gpu-guide",
+        title: "GPU driver guide",
+        paragraphs: [
+          "The installer asks for your GPU vendor first and then displays only the relevant drivers. When a backup linux-lts kernel is enabled together with NVIDIA Open (or Hybrid), KyokaiLinux installs a single nvidia-open-dkms package plus headers for both kernels instead of mixing prebuilt modules and DKMS."
+        ],
+        table: {
+          headers: ["Option", "When to choose", "Packages"],
+          rows: [
+            ["AMD Radeon", "All modern and older AMD Radeon GPUs (integrated or discrete).", "mesa, vulkan-radeon, xf86-video-amdgpu"],
+            ["Intel Modern", "Intel Broadwell (2015+), UHD, Iris Xe, and Arc.", "mesa, vulkan-intel, intel-media-driver"],
+            ["Intel Legacy", "Older Intel Gen4–Gen7 (Sandy Bridge, Ivy Bridge, Haswell).", "mesa, vulkan-intel, libva-intel-driver"],
+            ["NVIDIA Open", "RTX 20/30/40/50 and GTX 16. Single nvidia-open-dkms + dual headers when backup LTS is enabled.", "nvidia-open* / nvidia-open-dkms, nvidia-utils, nvidia-settings, libva-nvidia-driver"],
+            ["NVIDIA Nouveau", "Older GTX 700/900/1000 GPUs or open-source Nouveau/NVK.", "mesa, vulkan-nouveau, xf86-video-nouveau"],
+            ["Hybrid: Intel + NVIDIA", "Laptops with Intel iGPU + RTX/GTX 16 dGPU.", "Intel stack + NVIDIA Open stack (DKMS with LTS)"],
+            ["Hybrid: AMD + NVIDIA", "Laptops with AMD Radeon iGPU + RTX/GTX 16 dGPU.", "AMD stack + NVIDIA Open stack (DKMS with LTS)"],
+            ["VM: QEMU / VirtIO", "QEMU, KVM, virt-manager guests.", "mesa, vulkan-swrast, qemu-guest-agent, spice-vdagent"],
+            ["VM: VMware", "VMware Workstation / Player guests.", "mesa, vulkan-swrast, open-vm-tools"],
+            ["VM: VirtualBox", "Oracle VirtualBox guests.", "mesa, vulkan-swrast, virtualbox-guest-utils"],
+            ["Basic Mesa", "Fallback software rendering / unknown hardware.", "mesa, vulkan-swrast"]
+          ]
+        }
       },
       {
-        id: "optimization",
-        title: "Low RAM, responsiveness & longevity",
+        id: "network-security",
+        title: "Firewall, MAC privacy & responsiveness",
         bullets: [
-          "Btrfs zstd:3 subvolumes (@, @home, @log, @pkg, optional @snapshots) with noatime,space_cache=v2, kernel-matched Snapper entries via btrfs-ro-overlay, and an in-RAM Limine rescue shell (break=premount).",
-          "Fast boot & privacy: Limine timeout 2s, nowatchdog, NetworkManager/networkd wait-online disabled, fsck skipped on Btrfs, MAC randomization enabled by default for Wi-Fi and Ethernet (set preserve if you need static router DHCP reservations).",
-          "Security & low RAM: zero-overhead nftables firewall (input drop, lo/established/icmp/DHCP allowed), systemd-timesyncd NTP enabled, adaptive low-RAM drop-ins (*-lowram.conf, preserved across kyokai-update), coredumpd off, NAutoVTs=2, anchored earlyoom protecting compositors/games/pipewire/dbus while preferring steamwebhelper & browsers.",
-          "Kernel & network sysctl: dirty_bytes=256M (64M <4 GiB), min_free_kbytes=64M (16M <4 GiB), vfs_cache_pressure=65 (100 <4 GiB), compaction_proactiveness=0, split_lock_mitigate=0, TCP BBR + fq, tcp_fastopen=3.",
-          "Automatic upkeep: journald 128M (24M runtime <4 GiB), /var/tmp 7d cleanup, /boot free-space hook (< 60 MiB aborts), paccache -rk2 on Install/Upgrade, idle-priority scrub & smart balance (<20% unallocated), weekly Trash/thumbnails cleanup + auto-exported package list in /var/lib/kyokai/packages-latest.txt."
+          "nftables rules (/etc/nftables.conf) start with destroy table inet filter so reloads never duplicate rules. Incoming policy is drop; lo, established/related, ICMP/ICMPv6, DHCPv6 (546), and DHCPv4 (udp sport 67 udp dport 68) are allowed.",
+          "MAC policy defaults avoid breaking captive portals, static DHCP leases, ISP bindings, and Wake-on-LAN: NetworkManager uses wifi.scan-rand-mac-address=yes, wifi.cloned-mac-address=stable, ethernet.cloned-mac-address=preserve; iwd uses AddressRandomization=once; systemd-networkd uses persistent (wired) and none (wireless).",
+          "kyokai-update never overwrites local edits to /etc/nftables.conf, /etc/NetworkManager/conf.d/30-kyokai-mac-rand.conf, /etc/iwd/main.conf, or /etc/default/earlyoom. Upstream changes are written as .kyokainew, and active nftables/earlyoom reload only when updated.",
+          "Adaptive low-RAM drop-ins (*-lowram.conf), zram, bounded /tmp, coredumpd disabled, earlyoom, journald 128M, paccache -rk2, /boot free-space hook (< 60 MiB aborts), and idle-priority Btrfs scrub/balance timers."
         ]
       },
       {
         id: "commands",
-        title: "Commands & updates without reinstalling",
+        title: "Commands",
+        table: {
+          headers: ["Command", "Purpose"],
+          rows: [
+            ["kyokai-doctor", "Health check: kernels, /boot, OOM guard, NTP, nftables, UEFI, keyring (full -Syu advice), Btrfs errors, SMART, caches"],
+            ["kyokai-status", "Btrfs mount flags, /boot free space, swap/zram, orphans, .pacnew, failed units, service states"],
+            ["sudo kyokai-clean [--deep]", "Requires root; prunes cache, journal, >30d Trash/thumbnails, unused flatpaks (/usr/bin/flatpak), and orphans"],
+            ["kyokai-export [file]", "Export native (-Qqen) and foreign (-Qqem) package lists"],
+            ["sudo kyokai-restore <file>", "Install packages from an exported list"],
+            ["sudo kyokai-rollback <num>", "Promote Snapper snapshot #num to @ (keeps up to 2 @.broken backups)"],
+            ["sudo kyokai-boot-repair", "Delete duplicate Kyokai UEFI NVRAM entries, recreate entry, and rebuild limine.conf"],
+            ["kyokai-news", "Fetch recent Arch Linux RSS news for manual intervention items"],
+            ["sudo kyokai-mirrors", "Rank top 5 Arch mirrors by real 2 MiB download speed"],
+            ["sudo kyokai-limine", "Rescan kernels, Snapper snapshots, and RAM rescue shell"],
+            ["sudo kyokai-balance", "Filtered Btrfs balance only when unallocated space < 20%"],
+            ["sudo kyokai-nodatacow <dir>", "Set chattr +C on a directory for VM images, DBs, or torrents"],
+            ["sudo kyokai-update", "Update configs from GitHub main with backup; preserves user-managed files via .kyokainew"],
+            ["kyokai-fastfetch", "Run fastfetch selecting small/medium/large Braille logo for the current terminal size"]
+          ]
+        }
+      },
+      {
+        id: "qemu",
+        title: "Manual testing in QEMU",
         paragraphs: [
-          "Run sudo kyokai-update to pull fresh scripts, hooks, sysctl, udev rules, timers, and fastfetch configs straight from GitHub — no VPS required."
+          "Download kyokai-linux-*-x86_64.iso from the v1.1.1 release and verify its SHA-256 checksum, then create a test disk and boot in UEFI or Legacy BIOS."
         ],
-        commands: [
-          ["kyokai-doctor", "3-5yr health: btrfs errors, scrub age, SMART, keyring age, UEFI, caches"],
-          ["kyokai-status", "Btrfs flags, /boot, zram, orphans, critical .pacnew, failed units, services"],
-          ["sudo kyokai-clean [--deep]", "Prune cache, logs, >30d thumbnails/Trash, unused flatpaks & orphans"],
-          ["kyokai-export [file]", "Save native (-Qqen) and foreign (-Qqem) package lists"],
-          ["sudo kyokai-restore <file>", "Reinstall packages from an exported list"],
-          ["sudo kyokai-rollback <num>", "Promote Snapper snapshot to @ (works inside RAM overlay, keeps 2 @.broken)"],
-          ["sudo kyokai-boot-repair", "Recreate UEFI Kyokai entry and rebuild limine.conf"],
-          ["kyokai-news", "Check Arch Linux RSS news for manual intervention"],
-          ["sudo kyokai-mirrors", "Atomically rank top 5 mirrors by download speed"],
-          ["sudo kyokai-limine", "Scan all kernels + matched snapshots + RAM rescue shell"],
-          ["sudo kyokai-balance", "Smart Btrfs balance only when unallocated < 20%"],
-          ["sudo kyokai-nodatacow <dir>", "Disable CoW (+C) for VM images, DBs, or torrents"],
-          ["sudo kyokai-update", "Update configs with backup (preserves *-lowram.conf drop-ins)"]
+        codeBlocks: [
+          {
+            label: "1. Create 32 GiB virtual disk",
+            code: "qemu-img create -f qcow2 kyokai-test.qcow2 32G"
+          },
+          {
+            label: "2. Boot ISO (UEFI with OVMF)",
+            code: "cp /usr/share/edk2/x64/OVMF_VARS.4m.fd /tmp/kyokai-ovmf-vars.fd\nqemu-system-x86_64 -machine q35 -enable-kvm -m 4096 -smp 4 \\\n  -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \\\n  -drive if=pflash,format=raw,file=/tmp/kyokai-ovmf-vars.fd \\\n  -drive file=kyokai-test.qcow2,format=qcow2,if=virtio \\\n  -cdrom kyokai-linux-*-x86_64.iso -boot d \\\n  -device virtio-vga-gl -display gtk,gl=on \\\n  -netdev user,id=net0 -device virtio-net-pci,netdev=net0"
+          },
+          {
+            label: "3. Boot ISO (Legacy BIOS)",
+            code: "qemu-system-x86_64 -machine q35 -enable-kvm -m 4096 -smp 4 \\\n  -drive file=kyokai-test.qcow2,format=qcow2,if=virtio \\\n  -cdrom kyokai-linux-*-x86_64.iso -boot d \\\n  -netdev user,id=net0 -device virtio-net-pci,netdev=net0"
+          },
+          {
+            label: "4. Boot installed disk (UEFI)",
+            code: "qemu-system-x86_64 -machine q35 -enable-kvm -m 4096 -smp 4 \\\n  -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \\\n  -drive if=pflash,format=raw,file=/tmp/kyokai-ovmf-vars.fd \\\n  -drive file=kyokai-test.qcow2,format=qcow2,if=virtio \\\n  -netdev user,id=net0 -device virtio-net-pci,netdev=net0"
+          }
         ]
       },
       {
-        id: "community",
-        title: "Community",
+        id: "caveats",
+        title: "Known caveats",
+        callouts: [
+          {
+            title: "Snapshot kernel matching",
+            body: "match_snapshot_kernel matches snapshots by kernel family (cachyos, lts, zen, arch) rather than exact version string. After a minor kernel upgrade, booting an older snapshot may drop to TTY/rescue without Wi-Fi/GPU modules until you run sudo kyokai-rollback <num>."
+          },
+          {
+            title: "kyokai-update verification",
+            body: "kyokai-update downloads raw files from GitHub main over HTTPS without signature or checksum verification. User-managed configs are protected via .kyokainew, and kyokai-core (repo/PKGBUILD) is recommended when building via pacman."
+          },
+          {
+            title: "[kyokai] pacman repository",
+            body: "GitHub Pages currently serves /docs only. The built out/repo/** package database is uploaded as a GitHub Actions artifact in build-iso.yml instead of being hosted on Pages, so kyokai-ctl repo-enable reports unavailable until hosted."
+          }
+        ]
+      },
+      {
+        id: "links",
+        title: "Links",
         links: [
-          ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "Source code, releases, and CI builds"],
-          ["Telegram", "https://t.me/kyokailinux", "t.me/kyokailinux"],
-          ["Screenshots", "https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md", "QEMU BIOS, UEFI, and installer captures"],
-          ["Discord", "https://github.com/munumaJlu3m/KyokaiLinux#community", "Invite link coming soon"]
+          ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "Source code, issues, and CI"],
+          ["Release v1.1.1", "https://github.com/munumaJlu3m/KyokaiLinux/releases/tag/v1.1.1", "ISO image and SHA-256"],
+          ["Screenshots", "https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md", "QEMU installer and Limine captures"],
+          ["Telegram", "https://t.me/kyokailinux", "t.me/kyokailinux"]
         ]
       }
     ]
   },
   ru: {
     navLabel: "Содержание",
-    pill: "KyokaiLinux 1.1.1 · Btrfs zstd:3 · Limine",
-    lead: "Минималистичный форк Arch Linux под малый расход RAM, плавные игры и долгие годы работы без засорения. Пошаговый чёрно-белый установщик, безопасный дуалбут с Windows и обновления прямо с GitHub.",
+    meta: "v1.1.1 · x86_64 · ISO ~678 МиБ · Btrfs zstd:3 · Limine",
+    lead: "Минималистичный форк Arch Linux: низкий расход RAM, строгие чёрно-белые дефолты, безопасный дуалбут с Windows и пошаговый консольный установщик без визуального мусора.",
+    ctaDownload: "Скачать ISO v1.1.1",
     ctaGithub: "GitHub",
-    ctaTelegram: "Telegram",
     ctaScreens: "Скриншоты",
+    ctaTelegram: "Telegram",
     themeLight: "Светлая",
     themeDark: "Тёмная",
+    copy: "Копировать",
+    copied: "Скопировано",
     sections: [
       {
         id: "overview",
         title: "О системе",
         paragraphs: [
-          "KyokaiLinux — это чистый Arch Linux с продуманными дефолтами. Live-ISO весит около 544 МБ благодаря SquashFS zstd -22, раздельным Wi-Fi/Ethernet прошивкам и удалению лишних локалей и доков.",
-          "Система работает на en_US.UTF-8 со встроенным wqy-microhei (на десктопе нет квадратиков), а установщик и этот хендбук переведены на 5 языков."
+          "KyokaiLinux — чистый Arch Linux с практическими дефолтами. Гибридный BIOS/UEFI ISO с Limine весит ~678 МиБ (SquashFS zstd -22 и раздельные пакеты прошивок).",
+          "Установленная система работает в en_US.UTF-8 со шрифтом wqy-microhei (CJK и спецсимволы отображаются без квадратов). Новый адаптивный fastfetch автоматически подбирает маленький, средний или большой Braille-логотип под размер окна терминала."
+        ],
+        bullets: [
+          "Раздел ESP увеличен до 1024 МиБ (ESP_SIZE_MIB = 1024): два ядра, initramfs и fallback-образы спокойно помещаются в /boot.",
+          "Подтома Btrfs: @, @home, @log, @pkg и опционально @snapshots с noatime,compress=zstd:3,space_cache=v2.",
+          "Монохромный Limine (таймаут 2s), снэпшоты через btrfs-ro-overlay и RAM rescue shell (break=premount).",
+          "Pacman-хук 96-kyokai-os-release.hook автоматически возвращает брендинг KyokaiLinux в /usr/lib/os-release после обновления пакета filesystem."
         ]
       },
       {
         id: "installer",
         title: "Пошаговый установщик",
         bullets: [
-          "Один вопрос на экран по центру в строгом чёрно-белом стиле, без артов и лишних подсказок снизу.",
-          "Ядра: linux, linux-zen, linux-lts или linux-cachyos (с опцией добавить запасное linux-lts).",
-          "Выбор нескольких окружений и WM сразу из 34 вариантов (Пробел отмечает, Enter идёт дальше). Включается только один display manager.",
-          "Часовой пояс в 2 шага: сначала континент/регион, затем город (либо сразу UTC).",
-          "Выбор сети: NetworkManager (по умолчанию) или systemd-networkd + iwd (экономит ~35-50 МБ RAM на десктопе).",
-          "Игровой пресет: включает [multilib] и ставит gamemode, mangohud, lib32-библиотеки Vulkan/GPU и scx-scheds (на linux-cachyos).",
-          "Зеркала проверяются по реальной скорости скачивания фрагмента 2 МБ (MB/s), а не по пингу.",
-          "Безопасный дуалбут с Windows: разделы Windows NTFS, Recovery и ESP не трогаются, при отмене или ошибке таблица откатывается."
+          "Чёрно-белое окно по центру (kyokai install), один вопрос на экран, 5 языков (EN, RU, JA, ES, ZH).",
+          "Режимы диска: Рядом с Windows, В свободное место, На раздел, Стереть весь диск или cfdisk. Windows NTFS, Recovery и ESP не трогаются; при отмене или ошибке таблица разделов откатывается.",
+          "Ядра: linux, linux-zen, linux-lts или linux-cachyos, с опцией запасного linux-lts.",
+          "Выбор видеокарты в 2 шага: сначала тип/производитель (AMD, Intel, NVIDIA, гибрид Intel+NVIDIA, гибрид AMD+NVIDIA, ВМ, базовый), затем только подходящие драйверы с коротким пояснением.",
+          "Выбор нескольких окружений сразу из 34 DE/WM (Пробел отмечает, Enter продолжает). Включается ровно один display manager.",
+          "Часовой пояс в 2 шага (регион → город или UTC), выбор NetworkManager или systemd-networkd + iwd, игровой пресет ([multilib] + gamemode + mangohud + lib32) и рейтинг зеркал по реальной скорости 2 МиБ."
         ]
       },
       {
-        id: "kernels",
-        title: "Ядра и личная сборка под игры",
-        bullets: [
-          "linux — стандартное ядро Arch, максимальная совместимость, готовый nvidia-open.",
-          "linux-zen — десктопный тюнинг отзывчивости; для NVIDIA использует nvidia-open-dkms.",
-          "linux-lts — долгоживущая стабильная ветка с nvidia-open-lts.",
-          "linux-cachyos — планировщик BORE, HZ=1000, MGLRU, NTSYNC, BBR и готовый linux-cachyos-nvidia-open.",
-          "Конфиг под i5-10400F + RTX 3050 + 16 GB RAM + Ethernet: kernel/gaming-10400f/config.fragment, scripts/build-gaming-kernel.sh и ручной workflow build-gaming-kernel.yml в GitHub Actions."
-        ]
+        id: "gpu-guide",
+        title: "Какие драйверы видеокарты выбирать",
+        paragraphs: [
+          "Установщик сначала спрашивает, какая у вас видеокарта, и затем показывает только нужные варианты с подсказкой. Если включено запасное ядро linux-lts вместе с NVIDIA Open (или гибридом), ставится один пакет nvidia-open-dkms и заголовки обоих ядер — конфликта nvidia-open-dkms с nvidia-open-lts больше нет."
+        ],
+        table: {
+          headers: ["Пункт", "Когда выбирать", "Пакеты"],
+          rows: [
+            ["AMD Radeon", "Любые видеокарты и встройки AMD Radeon.", "mesa, vulkan-radeon, xf86-video-amdgpu"],
+            ["Intel Modern", "Встройки Intel от Broadwell (2015+), UHD, Iris Xe и Arc.", "mesa, vulkan-intel, intel-media-driver"],
+            ["Intel Legacy", "Старые встройки Intel Gen4–Gen7 (Sandy/Ivy/Haswell).", "mesa, vulkan-intel, libva-intel-driver"],
+            ["NVIDIA Open", "RTX 20/30/40/50 и GTX 16. С запасным LTS автоматически ставится один nvidia-open-dkms + headers обоих ядер.", "nvidia-open* / nvidia-open-dkms, nvidia-utils, nvidia-settings, libva-nvidia-driver"],
+            ["NVIDIA Nouveau", "Старые GTX 700/900/1000 или открытый драйвер Nouveau/NVK.", "mesa, vulkan-nouveau, xf86-video-nouveau"],
+            ["Hybrid: Intel + NVIDIA", "Ноутбук Intel + дискретная RTX/GTX 16.", "стек Intel + NVIDIA Open (DKMS с LTS)"],
+            ["Hybrid: AMD + NVIDIA", "Ноутбук AMD Radeon + дискретная RTX/GTX 16.", "стек AMD + NVIDIA Open (DKMS с LTS)"],
+            ["VM: QEMU / VirtIO", "QEMU, KVM, virt-manager.", "mesa, vulkan-swrast, qemu-guest-agent, spice-vdagent"],
+            ["VM: VMware", "VMware Workstation / Player.", "mesa, vulkan-swrast, open-vm-tools"],
+            ["VM: VirtualBox", "Oracle VirtualBox.", "mesa, vulkan-swrast, virtualbox-guest-utils"],
+            ["Basic Mesa", "Универсальный программный рендер / неизвестная карта.", "mesa, vulkan-swrast"]
+          ]
+        }
       },
       {
-        id: "optimization",
-        title: "Мало RAM, плавность и чистота годами",
+        id: "network-security",
+        title: "Файрвол, MAC и отзывчивость",
         bullets: [
-          "Btrfs zstd:3 (@, @home, @log, @pkg, опционально @snapshots), снэпшоты с подбором совпадающего ядра через btrfs-ro-overlay и RAM rescue shell прямо в Limine (break=premount).",
-          "Быстрый старт и приватность: Limine timeout 2s, nowatchdog, отключены wait-online у NetworkManager/networkd, без fsck на Btrfs, рандомизация MAC для Wi-Fi и Ethernet (можно переключить на preserve в конфиге).",
-          "Защита и минимум RAM: ядерный файрвол nftables (0 МБ RAM, input drop, разрешены lo/established/icmp/DHCP), NTP systemd-timesyncd, отдельные drop-in *-lowram.conf (не затираются при kyokai-update), coredumpd выключен, NAutoVTs=2, заякоренный earlyoom (берегёт игры/WM/pipewire, предпочитает steamwebhelper и браузеры).",
-          "Sysctl: dirty_bytes=256M (64M <4 ГБ), min_free_kbytes=64M (16M <4 ГБ), vfs_cache_pressure=65 (100 <4 ГБ), compaction_proactiveness=0, split_lock_mitigate=0, TCP BBR + fq, tcp_fastopen=3.",
-          "Автоуборка: journald 128M (24M runtime <4 ГБ), /var/tmp 7d, хук /boot (< 60 МБ блокирует апдейт ядра), paccache -rk2 на Install/Upgrade, разнесённые idle-таймеры scrub и balance (<20% unallocated), еженедельная чистка Trash/миниатюр и автобэкап списка пакетов в /var/lib/kyokai/packages-latest.txt."
+          "В /etc/nftables.conf добавлен destroy table inet filter в начале — перезагрузка больше не дублирует правила. Входящие по умолчанию drop; разрешены lo, established/related, ICMP/ICMPv6, DHCPv6 (546) и DHCPv4 (udp sport 67 udp dport 68).",
+          "Безопасные дефолты MAC: не ломают captive-порталы, привязку по MAC у провайдера, статический DHCP и Wake-on-LAN. NetworkManager: wifi.scan-rand-mac-address=yes, wifi.cloned-mac-address=stable, ethernet.cloned-mac-address=preserve; iwd: AddressRandomization=once; systemd-networkd: persistent (wired) и none (wireless).",
+          "kyokai-update не затирает пользовательские правки в /etc/nftables.conf, /etc/NetworkManager/conf.d/30-kyokai-mac-rand.conf, /etc/iwd/main.conf и /etc/default/earlyoom — новая версия сохраняется рядом как .kyokainew, а активные nftables/earlyoom перезагружаются только при изменении.",
+          "Отдельные drop-in *-lowram.conf, zram, ограниченный /tmp, отключённый coredumpd, earlyoom, journald 128M, paccache -rk2, хук /boot (< 60 МиБ стоп), и idle-таймеры scrub/balance."
         ]
       },
       {
         id: "commands",
-        title: "Команды и обновления без переустановки",
+        title: "Команды",
+        table: {
+          headers: ["Команда", "Назначение"],
+          rows: [
+            ["kyokai-doctor", "Проверка здоровья: ядра, /boot, OOM, NTP, nftables, UEFI, keyring (полное -Syu), ошибки Btrfs, SMART, кэши"],
+            ["kyokai-status", "Флаги Btrfs, /boot, zram, сироты, .pacnew, failed-юниты и службы"],
+            ["sudo kyokai-clean [--deep]", "Требует root; чистит кэш, логи, Trash/миниатюры >30 дн., flatpak (/usr/bin/flatpak) и сироты"],
+            ["kyokai-export [файл]", "Сохранить списки native (-Qqen) и foreign (-Qqem) пакетов"],
+            ["sudo kyokai-restore <файл>", "Установить пакеты из списка"],
+            ["sudo kyokai-rollback <num>", "Сделать снэпшот #num рабочим @ (хранит до 2 @.broken)"],
+            ["sudo kyokai-boot-repair", "Удалить старые дубликаты Kyokai в UEFI NVRAM, пересоздать запись и limine.conf"],
+            ["kyokai-news", "Проверить RSS новостей Arch на manual intervention"],
+            ["sudo kyokai-mirrors", "Выбрать топ-5 зеркал Arch по реальной скорости 2 МиБ"],
+            ["sudo kyokai-limine", "Пересканировать ядра, снэпшоты и RAM rescue shell"],
+            ["sudo kyokai-balance", "Умный Btrfs balance только при unallocated < 20%"],
+            ["sudo kyokai-nodatacow <dir>", "Включить chattr +C для VM-образов, БД или торрентов"],
+            ["sudo kyokai-update", "Обновить конфиги с GitHub main с бэкапом; пользовательские файлы сохраняются через .kyokainew"],
+            ["kyokai-fastfetch", "Запустить fastfetch с автоподбором логотипа (small/medium/large) под размер окна"]
+          ]
+        }
+      },
+      {
+        id: "qemu",
+        title: "Ручное тестирование в QEMU",
         paragraphs: [
-          "Команда sudo kyokai-update подтягивает свежие скрипты, хуки, sysctl, udev-правила, таймеры и fastfetch прямо с GitHub (VPS не нужен)."
+          "Скачайте kyokai-linux-*-x86_64.iso из релиза v1.1.1, проверьте SHA-256, создайте виртуальный диск и запустите в режиме UEFI или Legacy BIOS."
         ],
-        commands: [
-          ["kyokai-doctor", "Проверка на 3-5 лет: ошибки btrfs, scrub, SMART, keyring, UEFI, кэши"],
-          ["kyokai-status", "Btrfs, /boot, zram, сироты, критичные .pacnew, failed-юниты, службы"],
-          ["sudo kyokai-clean [--deep]", "Чистка кэша, логов, Trash/миниатюр >30 дн., неиспользуемых flatpak и сирот"],
-          ["kyokai-export [файл]", "Сохранить списки native (-Qqen) и foreign (-Qqem) пакетов"],
-          ["sudo kyokai-restore <файл>", "Восстановить пакеты из сохранённого списка"],
-          ["sudo kyokai-rollback <num>", "Сделать снэпшот рабочим @ (работает из оверлея, хранит 2 @.broken)"],
-          ["sudo kyokai-boot-repair", "Восстановить запись UEFI Kyokai и limine.conf"],
-          ["kyokai-news", "Проверить новости Arch на manual intervention"],
-          ["sudo kyokai-mirrors", "Атомарно выбрать топ-5 зеркал по реальной скорости"],
-          ["sudo kyokai-limine", "Сканировать все ядра + снэпшоты + RAM rescue shell"],
-          ["sudo kyokai-balance", "Умный Btrfs balance только при unallocated < 20%"],
-          ["sudo kyokai-nodatacow <dir>", "Отключить CoW (+C) для VM-образов, БД и торрентов"],
-          ["sudo kyokai-update", "Обновить конфиги с бэкапом (не трогает *-lowram.conf)"]
+        codeBlocks: [
+          {
+            label: "1. Создать диск 32 ГиБ",
+            code: "qemu-img create -f qcow2 kyokai-test.qcow2 32G"
+          },
+          {
+            label: "2. Запустить ISO (UEFI + OVMF)",
+            code: "cp /usr/share/edk2/x64/OVMF_VARS.4m.fd /tmp/kyokai-ovmf-vars.fd\nqemu-system-x86_64 -machine q35 -enable-kvm -m 4096 -smp 4 \\\n  -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \\\n  -drive if=pflash,format=raw,file=/tmp/kyokai-ovmf-vars.fd \\\n  -drive file=kyokai-test.qcow2,format=qcow2,if=virtio \\\n  -cdrom kyokai-linux-*-x86_64.iso -boot d \\\n  -device virtio-vga-gl -display gtk,gl=on \\\n  -netdev user,id=net0 -device virtio-net-pci,netdev=net0"
+          },
+          {
+            label: "3. Запустить ISO (Legacy BIOS)",
+            code: "qemu-system-x86_64 -machine q35 -enable-kvm -m 4096 -smp 4 \\\n  -drive file=kyokai-test.qcow2,format=qcow2,if=virtio \\\n  -cdrom kyokai-linux-*-x86_64.iso -boot d \\\n  -netdev user,id=net0 -device virtio-net-pci,netdev=net0"
+          },
+          {
+            label: "4. Загрузить установленную систему (UEFI)",
+            code: "qemu-system-x86_64 -machine q35 -enable-kvm -m 4096 -smp 4 \\\n  -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \\\n  -drive if=pflash,format=raw,file=/tmp/kyokai-ovmf-vars.fd \\\n  -drive file=kyokai-test.qcow2,format=qcow2,if=virtio \\\n  -netdev user,id=net0 -device virtio-net-pci,netdev=net0"
+          }
         ]
       },
       {
-        id: "community",
-        title: "Сообщество",
+        id: "caveats",
+        title: "Известные нюансы",
+        callouts: [
+          {
+            title: "Подбор ядра для снэпшота",
+            body: "match_snapshot_kernel сопоставляет снэпшот с ядром по семейству (cachyos, lts, zen, arch), а не по точной версии. После минорного обновления ядра старый снэпшот может загрузиться в TTY/rescue (без модулей Wi-Fi/GPU) до выполнения sudo kyokai-rollback <num>."
+          },
+          {
+            title: "Проверка хэшей в kyokai-update",
+            body: "kyokai-update качает сырые файлы с ветки main по HTTPS без проверки подписи или хэша. Локальные правки защищены через .kyokainew; для пакетной установки используйте repo/PKGBUILD (kyokai-core)."
+          },
+          {
+            title: "Репозиторий [kyokai]",
+            body: "GitHub Pages сейчас отдаёт только /docs. Собранная база out/repo/** уходит в артефакт GitHub Actions (build-iso.yml), поэтому kyokai-ctl repo-enable честно сообщает, что репозиторий пока не размещён на Pages."
+          }
+        ]
+      },
+      {
+        id: "links",
+        title: "Ссылки",
         links: [
-          ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "Исходники, релизы и CI"],
-          ["Telegram", "https://t.me/kyokailinux", "t.me/kyokailinux"],
+          ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "Исходники, баг-трекер и CI"],
+          ["Релиз v1.1.1", "https://github.com/munumaJlu3m/KyokaiLinux/releases/tag/v1.1.1", "ISO и SHA-256"],
           ["Скриншоты", "https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md", "Снимки из QEMU"],
-          ["Discord", "https://github.com/munumaJlu3m/KyokaiLinux#community", "Ссылка скоро появится"]
+          ["Telegram", "https://t.me/kyokailinux", "t.me/kyokailinux"]
         ]
       }
     ]
   },
   ja: {
     navLabel: "目次",
-    pill: "KyokaiLinux 1.1.1 · Btrfs zstd:3 · Limine",
-    lead: "省メモリ・ゲーム応答性・長期運用を重視した軽量 Arch Linux フォーク。モノクロのステップ式インストーラー、安全なデュアルブート、GitHub 経由の更新機能。",
+    meta: "v1.1.1 · x86_64 · 約 678 MiB ISO · Btrfs zstd:3 · Limine",
+    lead: "省メモリ・シンプルな初期設定・安全な Windows デュアルブートを備えたミニマル Arch Linux フォーク。モノクロのステップ式インストーラー。",
+    ctaDownload: "ISO v1.1.1",
     ctaGithub: "GitHub",
-    ctaTelegram: "Telegram",
     ctaScreens: "スクリーンショット",
+    ctaTelegram: "Telegram",
     themeLight: "ライト",
     themeDark: "ダーク",
+    copy: "コピー",
+    copied: "コピー済",
     sections: [
       {
         id: "overview",
         title: "概要",
         paragraphs: [
-          "zstd レベル 22 圧縮で約 544 MiB のライブ ISO。OS は en_US.UTF-8 ですが wqy-microhei を標準搭載し、デスクトップ端末で日本語・中国語を崩れず表示できます。"
+          "zstd レベル 22 圧縮で約 678 MiB のライブ ISO。OS は en_US.UTF-8 ですが wqy-microhei を標準搭載しています。端末サイズに応じて small/medium/large の Braille ロゴを自動選択する fastfetch を同梱。"
+        ],
+        bullets: [
+          "ESP を 1024 MiB に拡大 (2 カーネル + initramfs + fallback 用)。",
+          "Btrfs zstd:3 + モノクロ Limine + RAM rescue shell。",
+          "96-kyokai-os-release.hook で filesystem 更新後も KyokaiLinux 表記を維持。"
         ]
       },
       {
         id: "installer",
-        title: "インストーラー機能",
+        title: "インストーラーと GPU 2 ステップ選択",
         bullets: [
-          "1 画面 1 質問、中央配置のモノクロ UI。",
-          "カーネル選択: linux / linux-zen / linux-lts / linux-cachyos (linux-cachyos-nvidia-open 対応)。",
-          "34 種類の DE/WM から複数同時選択可能。",
-          "地域 → 都市の 2 ステップタイムゾーン選択。",
-          "ネットワーク選択: NetworkManager または省メモリな systemd-networkd + iwd。",
-          "ゲームプリセット: [multilib]、gamemode、mangohud、lib32、scx-scheds。",
-          "実測 2 MiB ダウンロード速度 (MB/s) でミラーを自動選別。",
-          "Windows の領域を保護し、中断時はパーティション表を復元。"
-        ]
-      },
-      {
-        id: "optimization",
-        title: "省メモリ・最適化・長期保守",
-        bullets: [
-          "Btrfs zstd:3 + モノクロ Limine に最新 1-2 スナップショット。",
-          "zram (最大 8 GiB)、RAM 連動 /tmp 上限、coredumpd 無効化、earlyoom、irqbalance、ananicy-cpp、systemd-oomd。",
-          "sysctl: dirty_bytes=256M、compaction_proactiveness=0、split_lock_mitigate=0、TCP BBR + fq。",
-          "udev I/O スケジューラ (NVMe=none / SSD=mq-deadline / HDD=bfq)、tracker/baloo 無効化。",
-          "/boot 空き容量事前チェックフック、journald 128M、/var/tmp 7 日自動削除、週次・月次保守。"
+          "まず GPU ベンダー (AMD / Intel / NVIDIA / ハイブリッド / VM / Basic) を選び、次に該当ドライバのみを説明付きで表示。",
+          "backup linux-lts + NVIDIA Open (またはハイブリッド) 時は nvidia-open-dkms を 1 つと両カーネルの headers を導入し競合を回避。",
+          "34 種類の DE/WM、2 ステップタイムゾーン、NetworkManager / iwd、速度順ミラー選択。"
         ]
       },
       {
         id: "commands",
         title: "主要コマンド",
-        commands: [
-          ["sudo kyokai-update", "GitHub から設定・フック・タイマーを更新"],
-          ["kyokai-ctl status", "Btrfs・/boot・zram・孤立パッケージ・.pacnew 確認"],
-          ["sudo kyokai-ctl clean --deep", "キャッシュ・サムネイル・孤立パッケージ整理"],
-          ["kyokai-ctl export [file]", "パッケージ一覧を保存"],
-          ["sudo kyokai-ctl restore <file>", "保存した一覧から復元"],
-          ["sudo kyokai-ctl rank-mirrors", "実測速度で最速 5 ミラーを選択"],
-          ["sudo kyokai-ctl limine-sync", "Limine と最新 1-2 スナップショットを再生成"]
-        ]
+        table: {
+          headers: ["コマンド", "用途"],
+          rows: [
+            ["kyokai-doctor", "健全性チェック (full -Syu 推奨、Btrfs、UEFI、SMART)"],
+            ["sudo kyokai-clean [--deep]", "root 必須。キャッシュ・/usr/bin/flatpak・孤立パッケージ整理"],
+            ["sudo kyokai-boot-repair", "重複 Kyokai UEFI 項目を削除してから再作成"],
+            ["sudo kyokai-update", "設定更新 (nftables/MAC/iwd/earlyoom は .kyokainew で保護)"],
+            ["kyokai-fastfetch", "ウィンドウサイズに合わせてロゴサイズを自動切替"]
+          ]
+        }
       },
       {
-        id: "community",
-        title: "リンク",
-        links: [
-          ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "ソース・リリース"],
-          ["Telegram", "https://t.me/kyokailinux", "t.me/kyokailinux"],
-          ["スクリーンショット", "https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md", "QEMU 画像"],
-          ["Discord", "https://github.com/munumaJlu3m/KyokaiLinux#community", "準備中"]
+        id: "caveats",
+        title: "既知の注意点",
+        callouts: [
+          {
+            title: "スナップショットのカーネル判定",
+            body: "match_snapshot_kernel は厳密なバージョンではなく系列 (cachyos/lts/zen/arch) で一致させます。マイナー更新後の古いスナップショットはロールバックまで TTY 起動になる場合があります。"
+          },
+          {
+            title: "kyokai-update と [kyokai] リポ",
+            body: "kyokai-update は GitHub main から署名検証なしで取得します。out/repo/** は現在 GitHub Actions アーティファクトのみの出力です。"
+          }
         ]
       }
     ]
   },
   es: {
     navLabel: "Contenido",
-    pill: "KyokaiLinux 1.1.1 · Btrfs zstd:3 · Limine",
-    lead: "Fork minimalista de Arch Linux enfocado en poca RAM, juegos fluidos y limpieza durante años. Instalador paso a paso en blanco y negro y actualizaciones desde GitHub.",
+    meta: "v1.1.1 · x86_64 · ISO ~678 MiB · Btrfs zstd:3 · Limine",
+    lead: "Fork minimalista de Arch Linux con poca RAM, dual-boot seguro con Windows e instalador monocromático paso a paso.",
+    ctaDownload: "Descargar v1.1.1",
     ctaGithub: "GitHub",
-    ctaTelegram: "Telegram",
     ctaScreens: "Capturas",
+    ctaTelegram: "Telegram",
     themeLight: "Claro",
     themeDark: "Oscuro",
+    copy: "Copiar",
+    copied: "Copiado",
     sections: [
       {
         id: "overview",
         title: "Resumen",
         paragraphs: [
-          "ISO de ~544 MiB con zstd nivel 22. Incluye wqy-microhei para mostrar caracteres CJK correctamente en el escritorio e instalador en 5 idiomas."
+          "ISO híbrida Limine de ~678 MiB con zstd 22. Incluye fastfetch adaptable con 3 tamaños de logo Braille (small, medium, large) según el tamaño de la ventana."
+        ],
+        bullets: [
+          "ESP ampliada a 1024 MiB para dos kernels + initramfs + fallback.",
+          "destroy table inet filter en nftables y DHCP limitado a sport 67 dport 68.",
+          "MAC estable por defecto (stable/preserve/once) y hook 96-kyokai-os-release.hook."
         ]
       },
       {
         id: "installer",
-        title: "Instalador",
+        title: "Instalador y selector GPU en 2 pasos",
         bullets: [
-          "Una pregunta por pantalla, estilo minimalista blanco y negro.",
-          "Kernels: linux, linux-zen, linux-lts y linux-cachyos (con linux-cachyos-nvidia-open).",
-          "Selección múltiple de 34 entornos DE/WM.",
-          "Zona horaria en 2 pasos: región y ciudad.",
-          "Red: NetworkManager o systemd-networkd + iwd (menos RAM).",
-          "Preset Gaming opcional: [multilib], gamemode, mangohud, lib32 y scx-scheds.",
-          "Ranking de espejos por velocidad real de descarga (MB/s).",
-          "Dual-boot seguro con Windows y reversión de particiones al cancelar."
-        ]
-      },
-      {
-        id: "optimization",
-        title: "Optimización y durabilidad",
-        bullets: [
-          "Btrfs zstd:3 y Limine monocromo con 1-2 snapshots recientes.",
-          "zram (8 GiB máx.), límite /tmp dinámico (1-4 GiB), coredumpd desactivado, earlyoom, irqbalance, ananicy-cpp y systemd-oomd.",
-          "sysctl: dirty_bytes=256M, compaction_proactiveness=0, split_lock_mitigate=0, TCP BBR + fq.",
-          "Reglas udev de I/O (NVMe none, SSD mq-deadline, HDD bfq) e indexadores tracker/baloo desactivados.",
-          "Hook de espacio libre en /boot (< 60 MiB), journald 128M, /var/tmp 7 días y mantenimiento automático."
+          "Primero pregunta el fabricante (AMD, Intel, NVIDIA, híbrido, VM, básico) y luego muestra solo los drivers compatibles con breve explicación.",
+          "Con linux-lts de respaldo + NVIDIA Open usa un único nvidia-open-dkms y headers de ambos kernels sin conflictos.",
+          "34 entornos DE/WM, zona horaria en 2 pasos, NetworkManager o systemd-networkd + iwd."
         ]
       },
       {
         id: "commands",
         title: "Comandos",
-        commands: [
-          ["sudo kyokai-update", "Actualizar scripts, hooks y reglas desde GitHub"],
-          ["kyokai-ctl status", "Estado de Btrfs, /boot, zram, huérfanos y .pacnew"],
-          ["sudo kyokai-ctl clean --deep", "Limpieza profunda de caché y huérfanos"],
-          ["kyokai-ctl export [archivo]", "Guardar lista de paquetes"],
-          ["sudo kyokai-ctl restore <archivo>", "Restaurar paquetes"],
-          ["sudo kyokai-ctl rank-mirrors", "Elegir 5 espejos más rápidos"],
-          ["sudo kyokai-ctl limine-sync", "Reconstruir Limine con 1-2 snapshots"]
-        ]
+        table: {
+          headers: ["Comando", "Propósito"],
+          rows: [
+            ["kyokai-doctor", "Revisión general (recomienda pacman -Sy archlinux-keyring && pacman -Syu)"],
+            ["sudo kyokai-clean [--deep]", "Requiere root; comprueba /usr/bin/flatpak y limpia cachés"],
+            ["sudo kyokai-boot-repair", "Elimina entradas duplicadas Kyokai en UEFI antes de recrear"],
+            ["sudo kyokai-update", "Actualiza configs conservando cambios locales en .kyokainew"],
+            ["kyokai-fastfetch", "Selecciona automáticamente el tamaño de logo Braille"]
+          ]
+        }
       },
       {
-        id: "community",
-        title: "Comunidad",
-        links: [
-          ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "Código y releases"],
-          ["Telegram", "https://t.me/kyokailinux", "t.me/kyokailinux"],
-          ["Capturas", "https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md", "QEMU"],
-          ["Discord", "https://github.com/munumaJlu3m/KyokaiLinux#community", "Próximamente"]
+        id: "caveats",
+        title: "Notas conocidas",
+        callouts: [
+          {
+            title: "Coincidencia de kernel y repositorio",
+            body: "match_snapshot_kernel compara por familia de kernel, no versión exacta. kyokai-update descarga de main sin firma y out/repo/** se publica solo como artefacto de CI."
+          }
         ]
       }
     ]
   },
   zh: {
     navLabel: "目录",
-    pill: "KyokaiLinux 1.1.1 · Btrfs zstd:3 · Limine",
-    lead: "面向低内存占用、游戏响应与长期整洁的极简 Arch Linux 分支。黑白分步安装器、安全的 Windows 双系统以及来自 GitHub 的直接更新。",
+    meta: "v1.1.1 · x86_64 · ISO 约 678 MiB · Btrfs zstd:3 · Limine",
+    lead: "追求低内存占用、干净默认配置与安全 Windows 双系统的极简 Arch Linux 分支，采用纯黑白分步控制台安装器。",
+    ctaDownload: "下载 v1.1.1",
     ctaGithub: "GitHub",
-    ctaTelegram: "Telegram",
     ctaScreens: "截图",
+    ctaTelegram: "Telegram",
     themeLight: "浅色",
     themeDark: "深色",
+    copy: "复制",
+    copied: "已复制",
     sections: [
       {
         id: "overview",
         title: "简介",
         paragraphs: [
-          "采用 zstd 22 级压缩，ISO 约 544 MiB。内置 wqy-microhei 确保桌面终端正常显示中日韩字符，安装器与手册均支持 5 种语言。"
+          "采用 zstd 22 级压缩，混合 BIOS/UEFI ISO 约 678 MiB。内置响应式 fastfetch，根据终端窗口大小自动切换 small / medium / large 三档盲文徽标。"
+        ],
+        bullets: [
+          "ESP 扩容至 1024 MiB，轻松容纳双内核、initramfs 与 fallback 镜像。",
+          "nftables 顶部加入 destroy table inet filter 并收窄 DHCP 规则为 sport 67 dport 68。",
+          "MAC 默认采用 stable / preserve / once，避免破坏校园网、静态租约与 Wake-on-LAN。"
         ]
       },
       {
         id: "installer",
-        title: "安装器功能",
+        title: "两步显卡选择与冲突修复",
         bullets: [
-          "居中黑白界面，每屏一个问题。",
-          "内核可选：linux、linux-zen、linux-lts、linux-cachyos（自动配置 [cachyos] 与 linux-cachyos-nvidia-open）。",
-          "支持多选 34 种桌面环境或窗口管理器。",
-          "两步时区选择：先选地区/大洲，再选城市。",
-          "网络栈可选：NetworkManager 或低内存 systemd-networkd + iwd。",
-          "可选游戏预设：启用 [multilib]，安装 gamemode、mangohud、lib32 与 scx-scheds。",
-          "按 2 MiB 实测下载速度 (MB/s) 对 Arch 镜像排序。",
-          "安全 Windows 双系统，取消或出错时自动回滚分区表。"
-        ]
-      },
-      {
-        id: "optimization",
-        title: "低内存与长期维护",
-        bullets: [
-          "Btrfs zstd:3 + 黑白 Limine 自动保留最新 1-2 个快照。",
-          "zram (最高 8 GiB)、按内存限制 /tmp (1-4 GiB)、禁用 coredumpd、earlyoom、irqbalance、ananicy-cpp、systemd-oomd。",
-          "sysctl：dirty_bytes=256M、compaction_proactiveness=0、split_lock_mitigate=0、TCP BBR + fq。",
-          "udev I/O 调度（NVMe none / SSD mq-deadline / HDD bfq）并默认禁用 tracker/baloo 索引器。",
-          "/boot 剩余空间预检查钩子（< 60 MiB 中止）、journald 128M、/var/tmp 7 天清理与定期维护。"
+          "先选择显卡厂商/类型（AMD、Intel、NVIDIA、双显卡、虚拟机、基础），再仅列出对应驱动与说明。",
+          "同时启用备用 linux-lts 与 NVIDIA Open 时仅安装单个 nvidia-open-dkms 及双内核 headers，避免与 nvidia-open-lts 冲突。",
+          "通过 96-kyokai-os-release.hook 在 filesystem 升级后保留 KyokaiLinux 标识。"
         ]
       },
       {
         id: "commands",
         title: "常用命令",
-        commands: [
-          ["sudo kyokai-update", "从 GitHub 同步配置、钩子与定时器"],
-          ["kyokai-ctl status", "查看 Btrfs、/boot、zram、孤立包与 .pacnew"],
-          ["sudo kyokai-ctl clean --deep", "深度清理缓存、缩略图与孤立包"],
-          ["kyokai-ctl export [文件]", "导出已安装包列表"],
-          ["sudo kyokai-ctl restore <文件>", "从列表恢复软件包"],
-          ["sudo kyokai-ctl rank-mirrors", "按实测速度选出前 5 个镜像"],
-          ["sudo kyokai-ctl limine-sync", "重建 Limine 并保留 1-2 个快照"]
-        ]
+        table: {
+          headers: ["命令", "用途"],
+          rows: [
+            ["kyokai-doctor", "系统体检（提示完整 pacman -Sy archlinux-keyring && pacman -Syu）"],
+            ["sudo kyokai-clean [--deep]", "检查 root 权限并使用 /usr/bin/flatpak 清理缓存与孤立包"],
+            ["sudo kyokai-boot-repair", "重建前删除重复的 Kyokai UEFI NVRAM 启动项"],
+            ["sudo kyokai-update", "更新配置并通过 .kyokainew 保留本地修改"],
+            ["kyokai-fastfetch", "按窗口尺寸自动选择盲文徽标大小"]
+          ]
+        }
       },
       {
-        id: "community",
-        title: "社区",
-        links: [
-          ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "源码与发行版"],
-          ["Telegram", "https://t.me/kyokailinux", "t.me/kyokailinux"],
-          ["截图", "https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md", "QEMU 截图"],
-          ["Discord", "https://github.com/munumaJlu3m/KyokaiLinux#community", "即将上线"]
+        id: "caveats",
+        title: "已知说明",
+        callouts: [
+          {
+            title: "快照内核匹配与更新来源",
+            body: "match_snapshot_kernel 按内核系列（cachyos/lts/zen/arch）匹配而非精确版本；kyokai-update 从 main 拉取且无签名校验；out/repo/** 目前仅作为 CI 构建产物上传。"
+          }
         ]
       }
     ]
@@ -395,8 +502,33 @@ function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   localStorage.setItem("kyokai_theme", theme);
   const data = HANDBOOK[currentLang] || HANDBOOK.en;
-  document.getElementById("theme-icon").textContent =
+  document.getElementById("theme-toggle").textContent =
     theme === "dark" ? data.themeLight : data.themeDark;
+}
+
+function buildCodeBlock(item, labels) {
+  const box = el("div", "code-block");
+  const head = el("div", "code-head");
+  head.appendChild(el("span", "", item.label));
+  const btn = el("button", "copy-btn", labels.copy);
+  btn.type = "button";
+  btn.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(item.code);
+      btn.textContent = labels.copied;
+      setTimeout(() => {
+        btn.textContent = labels.copy;
+      }, 1400);
+    } catch (_err) {
+      btn.textContent = labels.copy;
+    }
+  });
+  head.appendChild(btn);
+  box.appendChild(head);
+  const pre = el("pre");
+  pre.appendChild(el("code", "", item.code));
+  box.appendChild(pre);
+  return box;
 }
 
 function render(lang) {
@@ -405,17 +537,18 @@ function render(lang) {
   document.documentElement.lang = currentLang;
   localStorage.setItem("kyokai_lang", currentLang);
 
-  document.querySelectorAll(".lang-group button").forEach((btn) => {
+  document.querySelectorAll(".lang-switch button").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.lang === currentLang);
   });
 
   document.getElementById("nav-label").textContent = data.navLabel;
-  document.getElementById("hero-pill").textContent = data.pill;
+  document.getElementById("hero-meta").textContent = data.meta;
   document.getElementById("hero-lead").textContent = data.lead;
+  document.getElementById("cta-download").textContent = data.ctaDownload;
   document.getElementById("cta-github").textContent = data.ctaGithub;
-  document.getElementById("cta-telegram").textContent = data.ctaTelegram;
   document.getElementById("cta-screens").textContent = data.ctaScreens;
-  document.getElementById("theme-icon").textContent =
+  document.getElementById("cta-telegram").textContent = data.ctaTelegram;
+  document.getElementById("theme-toggle").textContent =
     currentTheme === "dark" ? data.themeLight : data.themeDark;
 
   const toc = document.getElementById("toc");
@@ -423,51 +556,82 @@ function render(lang) {
   toc.innerHTML = "";
   container.innerHTML = "";
 
-  data.sections.forEach((sec) => {
-    const a = el("a", "", sec.title);
-    a.href = "#" + sec.id;
-    toc.appendChild(a);
+  data.sections.forEach((sec, idx) => {
+    const link = el("a", idx === 0 ? "active" : "", sec.title);
+    link.href = "#" + sec.id;
+    link.addEventListener("click", () => {
+      toc.querySelectorAll("a").forEach((a) => a.classList.remove("active"));
+      link.classList.add("active");
+    });
+    toc.appendChild(link);
 
-    const card = el("section", "card");
-    card.id = sec.id;
-    card.appendChild(el("h2", "", sec.title));
+    const section = el("section", "doc-section");
+    section.id = sec.id;
+    section.appendChild(el("h2", "", sec.title));
 
     if (sec.paragraphs) {
-      sec.paragraphs.forEach((p) => card.appendChild(el("p", "", p)));
+      sec.paragraphs.forEach((p) => section.appendChild(el("p", "", p)));
     }
     if (sec.bullets) {
       const ul = el("ul");
       sec.bullets.forEach((b) => ul.appendChild(el("li", "", b)));
-      card.appendChild(ul);
+      section.appendChild(ul);
     }
-    if (sec.commands) {
-      const list = el("div", "cmd-list");
-      sec.commands.forEach(([cmd, desc]) => {
-        const row = el("div", "cmd-item");
-        row.appendChild(el("code", "", cmd));
-        row.appendChild(el("span", "", desc));
-        list.appendChild(row);
+    if (sec.table) {
+      const wrap = el("div", "table-wrap");
+      const table = el("table", "doc-table");
+      const thead = el("thead");
+      const hr = el("tr");
+      sec.table.headers.forEach((h) => hr.appendChild(el("th", "", h)));
+      thead.appendChild(hr);
+      table.appendChild(thead);
+      const tbody = el("tbody");
+      sec.table.rows.forEach((cols) => {
+        const tr = el("tr");
+        cols.forEach((val, colIdx) => {
+          const td = el("td");
+          if (colIdx === 0) {
+            td.appendChild(el("code", "", val));
+          } else {
+            td.textContent = val;
+          }
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
       });
-      card.appendChild(list);
+      table.appendChild(tbody);
+      wrap.appendChild(table);
+      section.appendChild(wrap);
+    }
+    if (sec.codeBlocks) {
+      sec.codeBlocks.forEach((item) => section.appendChild(buildCodeBlock(item, data)));
+    }
+    if (sec.callouts) {
+      sec.callouts.forEach((c) => {
+        const box = el("div", "callout");
+        box.appendChild(el("div", "callout-title", c.title));
+        box.appendChild(el("p", "", c.body));
+        section.appendChild(box);
+      });
     }
     if (sec.links) {
       const grid = el("div", "link-grid");
       sec.links.forEach(([name, href, sub]) => {
-        const cardLink = el("a", "link-card");
-        cardLink.href = href;
-        cardLink.target = "_blank";
-        cardLink.rel = "noopener";
-        cardLink.appendChild(document.createTextNode(name));
-        cardLink.appendChild(el("small", "", sub));
-        grid.appendChild(cardLink);
+        const a = el("a", "link-card");
+        a.href = href;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.appendChild(el("strong", "", name));
+        a.appendChild(el("span", "", sub));
+        grid.appendChild(a);
       });
-      card.appendChild(grid);
+      section.appendChild(grid);
     }
-    container.appendChild(card);
+    container.appendChild(section);
   });
 }
 
-document.querySelectorAll(".lang-group button").forEach((btn) => {
+document.querySelectorAll(".lang-switch button").forEach((btn) => {
   btn.addEventListener("click", () => render(btn.dataset.lang));
 });
 
