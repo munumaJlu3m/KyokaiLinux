@@ -1,9 +1,9 @@
 const HANDBOOK = {
   en: {
     navLabel: "Contents",
-    meta: "v1.1.1 · x86_64 · ~678 MiB ISO · Btrfs zstd:3 · Limine",
+    meta: "v1.1.2 · x86_64 · ~678 MiB ISO · Btrfs zstd:3 · Limine",
     lead: "Minimalist Arch Linux fork built around low RAM usage, clean defaults, safe Windows dual-boot, and a strict black-and-white console installer. Zero visual bloat.",
-    ctaDownload: "Download v1.1.1 ISO",
+    ctaDownload: "Download v1.1.2 ISO",
     ctaGithub: "GitHub",
     ctaScreens: "Screenshots",
     ctaTelegram: "Telegram",
@@ -66,7 +66,7 @@ const HANDBOOK = {
         title: "Firewall, MAC privacy & responsiveness",
         bullets: [
           "nftables rules (/etc/nftables.conf) start with destroy table inet filter so reloads never duplicate rules. Incoming policy is drop; lo, established/related, ICMP/ICMPv6, DHCPv6 (546), and DHCPv4 (udp sport 67 udp dport 68) are allowed.",
-          "MAC policy defaults avoid breaking captive portals, static DHCP leases, ISP bindings, and Wake-on-LAN: NetworkManager uses wifi.scan-rand-mac-address=yes, wifi.cloned-mac-address=stable, ethernet.cloned-mac-address=preserve; iwd uses AddressRandomization=once; systemd-networkd uses persistent (wired) and none (wireless).",
+          "MAC policy defaults avoid breaking captive portals, static DHCP leases, ISP bindings, and Wake-on-LAN: NetworkManager uses wifi.scan-rand-mac-address=yes, wifi.cloned-mac-address=stable, ethernet.cloned-mac-address=preserve; iwd uses AddressRandomization=once; systemd.link uses MACAddressPolicy=none on wired (keeps factory/kernel MAC) and wireless (lets iwd manage randomization).",
           "kyokai-update never overwrites local edits to /etc/nftables.conf, /etc/NetworkManager/conf.d/30-kyokai-mac-rand.conf, /etc/iwd/main.conf, or /etc/default/earlyoom. Upstream changes are written as .kyokainew, and active nftables/earlyoom reload only when updated.",
           "Adaptive low-RAM drop-ins (*-lowram.conf), zram, bounded /tmp, coredumpd disabled, earlyoom, journald 128M, paccache -rk2, /boot free-space hook (< 60 MiB aborts), and idle-priority Btrfs scrub/balance timers."
         ]
@@ -90,7 +90,7 @@ const HANDBOOK = {
             ["sudo kyokai-balance", "Filtered Btrfs balance only when unallocated space < 20%"],
             ["sudo kyokai-nodatacow <dir>", "Set chattr +C on a directory for VM images, DBs, or torrents"],
             ["sudo kyokai-update", "Update configs from GitHub main with backup; preserves user-managed files via .kyokainew"],
-            ["kyokai-fastfetch", "Run fastfetch selecting small/medium/large Braille logo for the current terminal size"]
+            ["kyokai-fastfetch", "Run fastfetch (prefers ~/.config/fastfetch/config.jsonc, else picks small/medium/large Braille logo)"]
           ]
         }
       },
@@ -98,7 +98,7 @@ const HANDBOOK = {
         id: "qemu",
         title: "Manual testing in QEMU",
         paragraphs: [
-          "Download kyokai-linux-*-x86_64.iso from the v1.1.1 release and verify its SHA-256 checksum, then create a test disk and boot in UEFI or Legacy BIOS."
+          "Download kyokai-linux-*-x86_64.iso from the v1.1.2 release and verify its SHA-256 checksum, then create a test disk and boot in UEFI or Legacy BIOS."
         ],
         codeBlocks: [
           {
@@ -142,7 +142,7 @@ const HANDBOOK = {
         title: "Links",
         links: [
           ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "Source code, issues, and CI"],
-          ["Release v1.1.1", "https://github.com/munumaJlu3m/KyokaiLinux/releases/tag/v1.1.1", "ISO image and SHA-256"],
+          ["Release v1.1.2", "https://github.com/munumaJlu3m/KyokaiLinux/releases/tag/v1.1.2", "ISO image and SHA-256"],
           ["Screenshots", "https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md", "QEMU installer and Limine captures"],
           ["Telegram", "https://t.me/kyokailinux", "t.me/kyokailinux"]
         ]
@@ -151,9 +151,9 @@ const HANDBOOK = {
   },
   ru: {
     navLabel: "Содержание",
-    meta: "v1.1.1 · x86_64 · ISO ~678 МиБ · Btrfs zstd:3 · Limine",
+    meta: "v1.1.2 · x86_64 · ISO ~678 МиБ · Btrfs zstd:3 · Limine",
     lead: "Минималистичный форк Arch Linux: низкий расход RAM, строгие чёрно-белые дефолты, безопасный дуалбут с Windows и пошаговый консольный установщик без визуального мусора.",
-    ctaDownload: "Скачать ISO v1.1.1",
+    ctaDownload: "Скачать ISO v1.1.2",
     ctaGithub: "GitHub",
     ctaScreens: "Скриншоты",
     ctaTelegram: "Telegram",
@@ -216,7 +216,7 @@ const HANDBOOK = {
         title: "Файрвол, MAC и отзывчивость",
         bullets: [
           "В /etc/nftables.conf добавлен destroy table inet filter в начале — перезагрузка больше не дублирует правила. Входящие по умолчанию drop; разрешены lo, established/related, ICMP/ICMPv6, DHCPv6 (546) и DHCPv4 (udp sport 67 udp dport 68).",
-          "Безопасные дефолты MAC: не ломают captive-порталы, привязку по MAC у провайдера, статический DHCP и Wake-on-LAN. NetworkManager: wifi.scan-rand-mac-address=yes, wifi.cloned-mac-address=stable, ethernet.cloned-mac-address=preserve; iwd: AddressRandomization=once; systemd-networkd: persistent (wired) и none (wireless).",
+          "Безопасные дефолты MAC: не ломают captive-порталы, привязку по MAC у провайдера, статический DHCP и Wake-on-LAN. NetworkManager: wifi.scan-rand-mac-address=yes, wifi.cloned-mac-address=stable, ethernet.cloned-mac-address=preserve; iwd: AddressRandomization=once; systemd.link: MACAddressPolicy=none для Ethernet (сохраняет заводской/ядерный MAC) и Wi-Fi (управляется iwd).",
           "kyokai-update не затирает пользовательские правки в /etc/nftables.conf, /etc/NetworkManager/conf.d/30-kyokai-mac-rand.conf, /etc/iwd/main.conf и /etc/default/earlyoom — новая версия сохраняется рядом как .kyokainew, а активные nftables/earlyoom перезагружаются только при изменении.",
           "Отдельные drop-in *-lowram.conf, zram, ограниченный /tmp, отключённый coredumpd, earlyoom, journald 128M, paccache -rk2, хук /boot (< 60 МиБ стоп), и idle-таймеры scrub/balance."
         ]
@@ -240,7 +240,7 @@ const HANDBOOK = {
             ["sudo kyokai-balance", "Умный Btrfs balance только при unallocated < 20%"],
             ["sudo kyokai-nodatacow <dir>", "Включить chattr +C для VM-образов, БД или торрентов"],
             ["sudo kyokai-update", "Обновить конфиги с GitHub main с бэкапом; пользовательские файлы сохраняются через .kyokainew"],
-            ["kyokai-fastfetch", "Запустить fastfetch с автоподбором логотипа (small/medium/large) под размер окна"]
+            ["kyokai-fastfetch", "Запустить fastfetch (приоритет у ~/.config/fastfetch/config.jsonc, иначе small/medium/large)"]
           ]
         }
       },
@@ -248,7 +248,7 @@ const HANDBOOK = {
         id: "qemu",
         title: "Ручное тестирование в QEMU",
         paragraphs: [
-          "Скачайте kyokai-linux-*-x86_64.iso из релиза v1.1.1, проверьте SHA-256, создайте виртуальный диск и запустите в режиме UEFI или Legacy BIOS."
+          "Скачайте kyokai-linux-*-x86_64.iso из релиза v1.1.2, проверьте SHA-256, создайте виртуальный диск и запустите в режиме UEFI или Legacy BIOS."
         ],
         codeBlocks: [
           {
@@ -292,7 +292,7 @@ const HANDBOOK = {
         title: "Ссылки",
         links: [
           ["GitHub", "https://github.com/munumaJlu3m/KyokaiLinux", "Исходники, баг-трекер и CI"],
-          ["Релиз v1.1.1", "https://github.com/munumaJlu3m/KyokaiLinux/releases/tag/v1.1.1", "ISO и SHA-256"],
+          ["Релиз v1.1.2", "https://github.com/munumaJlu3m/KyokaiLinux/releases/tag/v1.1.2", "ISO и SHA-256"],
           ["Скриншоты", "https://github.com/munumaJlu3m/KyokaiLinux/blob/main/screens.md", "Снимки из QEMU"],
           ["Telegram", "https://t.me/kyokailinux", "t.me/kyokailinux"]
         ]
@@ -301,9 +301,9 @@ const HANDBOOK = {
   },
   ja: {
     navLabel: "目次",
-    meta: "v1.1.1 · x86_64 · 約 678 MiB ISO · Btrfs zstd:3 · Limine",
+    meta: "v1.1.2 · x86_64 · 約 678 MiB ISO · Btrfs zstd:3 · Limine",
     lead: "省メモリ・シンプルな初期設定・安全な Windows デュアルブートを備えたミニマル Arch Linux フォーク。モノクロのステップ式インストーラー。",
-    ctaDownload: "ISO v1.1.1",
+    ctaDownload: "ISO v1.1.2",
     ctaGithub: "GitHub",
     ctaScreens: "スクリーンショット",
     ctaTelegram: "Telegram",
@@ -365,9 +365,9 @@ const HANDBOOK = {
   },
   es: {
     navLabel: "Contenido",
-    meta: "v1.1.1 · x86_64 · ISO ~678 MiB · Btrfs zstd:3 · Limine",
+    meta: "v1.1.2 · x86_64 · ISO ~678 MiB · Btrfs zstd:3 · Limine",
     lead: "Fork minimalista de Arch Linux con poca RAM, dual-boot seguro con Windows e instalador monocromático paso a paso.",
-    ctaDownload: "Descargar v1.1.1",
+    ctaDownload: "Descargar v1.1.2",
     ctaGithub: "GitHub",
     ctaScreens: "Capturas",
     ctaTelegram: "Telegram",
@@ -425,9 +425,9 @@ const HANDBOOK = {
   },
   zh: {
     navLabel: "目录",
-    meta: "v1.1.1 · x86_64 · ISO 约 678 MiB · Btrfs zstd:3 · Limine",
+    meta: "v1.1.2 · x86_64 · ISO 约 678 MiB · Btrfs zstd:3 · Limine",
     lead: "追求低内存占用、干净默认配置与安全 Windows 双系统的极简 Arch Linux 分支，采用纯黑白分步控制台安装器。",
-    ctaDownload: "下载 v1.1.1",
+    ctaDownload: "下载 v1.1.2",
     ctaGithub: "GitHub",
     ctaScreens: "截图",
     ctaTelegram: "Telegram",

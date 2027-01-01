@@ -580,12 +580,20 @@ pub fn run_install(
             NetworkStack::SystemdNetworkdIwd => {
                 write_target("/etc/iwd/main.conf", TPL_IWD_CONF)?;
                 write_target(
+                    "/etc/systemd/network/10-kyokai-wired.link",
+                    "[Match]\nOriginalName=en* eth*\n\n[Link]\nNamePolicy=keep kernel database onboard slot path\nAlternativeNamesPolicy=database onboard slot path mac\nMACAddressPolicy=none\n",
+                )?;
+                write_target(
+                    "/etc/systemd/network/10-kyokai-wireless.link",
+                    "[Match]\nOriginalName=wl*\n\n[Link]\nNamePolicy=keep kernel database onboard slot path\nAlternativeNamesPolicy=database onboard slot path mac\nMACAddressPolicy=none\n",
+                )?;
+                write_target(
                     "/etc/systemd/network/20-wired.network",
-                    "[Match]\nName=en* eth*\n\n[Link]\nMACAddressPolicy=persistent\n\n[Network]\nDHCP=yes\nIPv6PrivacyExtensions=yes\nIgnoreCarrierLoss=3s\n\n[DHCPv4]\nRouteMetric=100\n",
+                    "[Match]\nName=en* eth*\n\n[Network]\nDHCP=yes\nIPv6PrivacyExtensions=yes\nIgnoreCarrierLoss=3s\n\n[DHCPv4]\nRouteMetric=100\n",
                 )?;
                 write_target(
                     "/etc/systemd/network/25-wireless.network",
-                    "[Match]\nName=wl*\n\n[Link]\nMACAddressPolicy=none\n\n[Network]\nDHCP=yes\nIPv6PrivacyExtensions=yes\n\n[DHCPv4]\nRouteMetric=600\n",
+                    "[Match]\nName=wl*\n\n[Network]\nDHCP=yes\nIPv6PrivacyExtensions=yes\n\n[DHCPv4]\nRouteMetric=600\n",
                 )?;
             }
         }
@@ -598,10 +606,9 @@ pub fn run_install(
         write_target("/etc/fastfetch/config-medium.jsonc", TPL_FASTFETCH_CONF_MEDIUM)?;
         write_target("/etc/fastfetch/config-large.jsonc", TPL_FASTFETCH_CONF_LARGE)?;
         write_target("/etc/profile.d/kyokai-fastfetch.sh", TPL_FASTFETCH_PROFILE)?;
-        write_target("/etc/skel/.config/fastfetch/config.jsonc", TPL_FASTFETCH_CONF)?;
         write_target(
             "/etc/skel/.bashrc",
-            "export PATH=\"$HOME/.local/bin:$PATH\"\nalias clean='sudo kyokai-clean'\nalias snap='sudo kyokai-ctl snapshot-list'\nif [ -t 1 ] && [ -x /usr/local/bin/kyokai-welcome ]; then\n    /usr/local/bin/kyokai-welcome --once\nfi\n",
+            "export PATH=\"$HOME/.local/bin:$PATH\"\nalias clean='sudo kyokai-clean'\nalias snap='sudo kyokai-ctl snapshot-list'\n[ -r /etc/profile.d/kyokai-fastfetch.sh ] && . /etc/profile.d/kyokai-fastfetch.sh\nif [ -t 1 ] && [ -x /usr/local/bin/kyokai-welcome ]; then\n    /usr/local/bin/kyokai-welcome --once\nfi\n",
         )?;
         write_target(
             "/etc/profile.d/kyokai-welcome.sh",

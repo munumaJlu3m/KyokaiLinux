@@ -1045,7 +1045,7 @@ fn check_keyring_age_days() -> Option<u64> {
 }
 
 fn cmd_doctor() -> Result<(), String> {
-    println!("KyokaiLinux doctor (1.1.1)");
+    println!("KyokaiLinux doctor (1.1.2)");
     println!("──────────────────────────");
     let kernels = scan_boot_kernels(Path::new("/boot"));
     println!(
@@ -1222,24 +1222,42 @@ fn select_fastfetch_profile(cols: u16, lines: u16) -> &'static str {
     }
 }
 
+fn user_fastfetch_config_path() -> Option<PathBuf> {
+    if let Some(xdg) = env::var_os("XDG_CONFIG_HOME")
+        && !xdg.is_empty()
+    {
+        let p = PathBuf::from(xdg).join("fastfetch/config.jsonc");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let home = env::var_os("HOME")?;
+    let p = PathBuf::from(home).join(".config/fastfetch/config.jsonc");
+    if p.is_file() { Some(p) } else { None }
+}
+
 fn cmd_fastfetch(extra_args: &[String]) -> Result<(), String> {
-    let (cols, lines) = crossterm::terminal::size().unwrap_or_else(|_| {
-        let c = env::var("COLUMNS")
-            .ok()
-            .and_then(|s| s.parse::<u16>().ok())
-            .unwrap_or(80);
-        let l = env::var("LINES")
-            .ok()
-            .and_then(|s| s.parse::<u16>().ok())
-            .unwrap_or(24);
-        (c, l)
-    });
-    let profile = select_fastfetch_profile(cols, lines);
-    let candidate = format!("/etc/fastfetch/config-{}.jsonc", profile);
-    let cfg = if Path::new(&candidate).exists() {
-        candidate
+    let cfg = if let Some(user_cfg) = user_fastfetch_config_path() {
+        user_cfg.to_string_lossy().to_string()
     } else {
-        "/etc/fastfetch/config.jsonc".to_string()
+        let (cols, lines) = crossterm::terminal::size().unwrap_or_else(|_| {
+            let c = env::var("COLUMNS")
+                .ok()
+                .and_then(|s| s.parse::<u16>().ok())
+                .unwrap_or(80);
+            let l = env::var("LINES")
+                .ok()
+                .and_then(|s| s.parse::<u16>().ok())
+                .unwrap_or(24);
+            (c, l)
+        });
+        let profile = select_fastfetch_profile(cols, lines);
+        let candidate = format!("/etc/fastfetch/config-{}.jsonc", profile);
+        if Path::new(&candidate).exists() {
+            candidate
+        } else {
+            "/etc/fastfetch/config.jsonc".to_string()
+        }
     };
     let status = Command::new("fastfetch")
         .args(["-c", &cfg])
@@ -1438,7 +1456,7 @@ fn main() -> ExitCode {
         Some("welcome-desktop") => cmd_welcome_desktop(),
         Some("fastfetch") => cmd_fastfetch(rest),
         _ => {
-            println!("KyokaiLinux control utility 1.1.1");
+            println!("KyokaiLinux control utility 1.1.2");
             println!("Commands: kyokai-status | kyokai-doctor | kyokai-clean | kyokai-export | kyokai-restore | kyokai-rollback | kyokai-boot-repair | kyokai-news | kyokai-mirrors | kyokai-limine | kyokai-balance | kyokai-nodatacow | kyokai-update | kyokai-fastfetch | kyokai-welcome");
             Ok(())
         }

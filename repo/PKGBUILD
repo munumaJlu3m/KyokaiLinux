@@ -1,5 +1,5 @@
 pkgname=kyokai-core
-pkgver=1.1.1
+pkgver=1.1.2
 pkgrel=1
 pkgdesc="KyokaiLinux control utilities, hooks, firewall, tuning, and maintenance timers"
 arch=('x86_64')
