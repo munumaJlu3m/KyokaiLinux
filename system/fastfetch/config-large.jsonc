@@ -9,31 +9,25 @@
       "right": 4
     },
     "color": {
-      "1": "38;2;229;229;229"
+      "1": "38;2;255;255;255"
     }
   },
   "display": {
-    "separator": " :: ",
+    "separator": "  ",
     "color": {
-      "keys": "38;2;140;140;148",
+      "keys": "38;2;255;255;255",
       "title": "38;2;255;255;255",
-      "separator": "38;2;96;96;104",
-      "output": "38;2;229;229;229"
+      "separator": "38;2;255;255;255",
+      "output": "38;2;255;255;255"
     }
   },
   "modules": [
+    "break",
     {
-      "type": "custom",
-      "format": ""
+      "type": "title",
+      "format": "\u001b[1;38;2;255;255;255m{host-name}@{user-name}\u001b[0m"
     },
-    {
-      "type": "custom",
-      "format": "Kyōkai [境界]"
-    },
-    {
-      "type": "separator",
-      "string": "─"
-    },
+    "break",
     {
       "type": "os",
       "key": "OS"
@@ -45,6 +39,11 @@
     {
       "type": "uptime",
       "key": "Uptime"
+    },
+    {
+      "type": "command",
+      "key": "OS Age",
+      "text": "b=$(stat -c %W / 2>/dev/null || echo 0); [ \"$b\" -gt 0 ] 2>/dev/null || b=$(stat -c %Y /); d=$(( ($(date +%s) - b) / 86400 )); [ \"$d\" -lt 0 ] && d=0; [ \"$d\" -eq 1 ] && echo \"1 day\" || echo \"${d} days\""
     },
     {
       "type": "packages",
@@ -87,13 +86,6 @@
       "type": "locale",
       "key": "Locale"
     },
-    {
-      "type": "custom",
-      "format": "────────────────────────────"
-    },
-    {
-      "type": "custom",
-      "format": "btrfs zstd:3  ·  limine"
-    }
+    "break"
   ]
 }

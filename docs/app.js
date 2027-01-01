@@ -2,51 +2,75 @@ const DOCS = {
   ru: {
     navLabel: "Разделы",
     title: "KyokaiLinux",
-    lead: "Небольшая сборка на базе Arch Linux с Btrfs (zstd:3), загрузчиком Limine и обычным консольным установщиком.",
-    meta: "Версия 1.1.3 · x86_64 · ISO ~678 МиБ · BIOS и UEFI",
-    themeLight: "Светлая",
-    themeDark: "Тёмная",
+    lead: "Минималистичная сборка на базе Arch Linux с Btrfs (zstd:3), Limine и чистым консольным установщиком.",
+    meta: "Версия 1.1.4 · x86_64 · ISO ~678 МиБ · BIOS и UEFI",
     copy: "Копировать",
-    copied: "Готово",
+    copied: "Скопировано",
     sections: [
       {
         id: "about",
         title: "Что внутри",
         paragraphs: [
-          "Это Arch Linux без лишних обёрток. На диске создаются подтома Btrfs @, @home, @log, @pkg и (если нужно) @snapshots со сжатием zstd:3. Загрузочный раздел ESP занимает 1024 МиБ, чтобы спокойно помещались два ядра и initramfs.",
-          "Система ставится с локалью en_US.UTF-8 и шрифтом wqy-microhei. Установщик переведён на русский, английский, японский, испанский и китайский, включая названия континентов и основных городов часовых поясов."
+          "Это Arch Linux без лишних обёрток. На диске создаются подтома Btrfs @, @home, @log, @pkg и (по желанию) @snapshots со сжатием zstd:3. Раздел ESP занимает 1024 МиБ, чтобы спокойно помещались два ядра и initramfs.",
+          "Система ставится с локалью en_US.UTF-8 и шрифтом wqy-microhei. Установщик переведён на русский, английский, японский, испанский и китайский, включая регионы и города часовых поясов без дублирования на английском."
         ],
         bullets: [
           "Загрузчик Limine (таймаут 2 сек) с пунктами для снэпшотов и аварийной консолью в RAM (break=premount).",
           "Ядра на выбор: linux, linux-zen, linux-lts или linux-cachyos, плюс опциональное запасное linux-lts.",
-          "Выбор одного или сразу нескольких окружений из 34 вариантов (DE и WM). Включается один display manager.",
-          "Автоподбор логотипа fastfetch (small, medium, large) под размер окна терминала — работает и в TTY, и в kitty/alacritty/foot/konsole через .bashrc. Свой ~/.config/fastfetch/config.jsonc имеет приоритет.",
-          "Хук 96-kyokai-os-release.hook возвращает /usr/lib/os-release после обновления пакета filesystem."
+          "Изолированная установка сразу нескольких окружений из 34 вариантов (DE и WM) без дублей терминалов, файловых менеджеров и лаунчеров. Включается один display manager.",
+          "Общие куки и логины браузеров между KDE Plasma, Hyprland и labwc через gnome-keyring (KWallet Secrets API отключён).",
+          "Пресет «Игры» ставит lib32-драйверы, игровые утилиты и сразу Steam.",
+          "Адаптивный белый fastfetch (small, medium, large) с жирным hostname@username и OS Age без :: и разделителей. Работает через .bashrc; ~/.config/fastfetch/config.jsonc имеет приоритет.",
+          "Хук 96-kyokai-os-release.hook восстанавливает /usr/lib/os-release после обновлений пакета filesystem."
         ]
+      },
+      {
+        id: "desktops",
+        title: "Окружения и горячие клавиши",
+        paragraphs: [
+          "Hyprland (0.57+, hyprland.lua) и labwc сразу настроены в тёмном монохромном стиле: сверху кнопка Apps (fuzzel), рабочие столы 1 2 3, часы, CPU и RAM (использовано/всего, %), без IP-адреса и VOL. Для GTK3/GTK4 включён Adwaita-dark и единый gtk.css, поэтому pcmanfm сразу тёмный."
+        ],
+        table: {
+          headers: ["Сочетание", "labwc", "Hyprland"],
+          rows: [
+            ["Win + Enter", "Терминал", "Терминал"],
+            ["Win + B", "Браузер (kyokai-browser)", "Браузер (kyokai-browser)"],
+            ["Win + F", "Поиск приложений (fuzzel)", "Поиск приложений (fuzzel)"],
+            ["Win + E", "Файловый менеджер (pcmanfm)", "Файловый менеджер"],
+            ["Win + Q", "Закрыть окно", "Закрыть окно"],
+            ["Win + M", "Развернуть окно", "Развернуть окно"],
+            ["Win + Shift + F", "Полный экран", "Полный экран"],
+            ["Print / Shift+Print", "Скриншот в буфер обмена", "Скриншот в буфер обмена"]
+          ]
+        },
+        note: {
+          title: "Контекстное меню labwc",
+          body: "По правому клику на рабочем столе доступны только Terminal, Reconfigure и Exit."
+        }
       },
       {
         id: "network",
         title: "Сеть: NetworkManager или networkd + iwd",
         paragraphs: [
-          "В установщике есть два варианта сети. Оба работают и по кабелю, и по Wi-Fi, разница в удобстве и памяти."
+          "Оба варианта поддерживают кабель и Wi-Fi. Разница в удобстве управления и расходе памяти."
         ],
         table: {
           headers: ["Вариант", "Как работает", "Когда брать"],
           rows: [
-            ["NetworkManager", "Стандартная служба с апплетом в трее, nmtui и nmcli. Сама запоминает сети, VPN (WireGuard/OpenVPN), прокси и модемы.", "Для большинства ПК и ноутбуков. Разница по памяти небольшая (~20–30 МБ)."],
-            ["systemd-networkd + iwd", "Сеть поднимается встроенным systemd-networkd, а Wi-Fi — лёгким iwd (настройка через iwctl). Нет фонового демона с DBus-прослойкой и апплетов.", "Если важен минимум RAM и нужен простой конфиг без GUI-утилит."]
+            ["NetworkManager", "Служба с апплетом в трее, nmtui и nmcli. Удобные профили, VPN (WireGuard/OpenVPN), прокси и модемы.", "Для большинства ПК и ноутбуков (~20–30 МБ RAM)."],
+            ["systemd-networkd + iwd", "DHCP и линки ведёт systemd-networkd, Wi-Fi — лёгкий iwd (iwctl). Минимум фоновых демонов.", "Когда важен минимальный расход RAM и текстовые конфиги."]
           ]
         },
         note: {
           title: "MAC-адреса",
-          body: "В NetworkManager для Wi-Fi включены wifi.scan-rand-mac-address=yes и wifi.cloned-mac-address=stable, для Ethernet — preserve. В iwd стоит AddressRandomization=once. В systemd-networkd создаются .link-файлы с MACAddressPolicy=none, чтобы не ломать привязку к заводскому MAC у провайдера и Wake-on-LAN."
+          body: "В NetworkManager для Wi-Fi включены wifi.scan-rand-mac-address=yes и wifi.cloned-mac-address=stable, для Ethernet — preserve. В iwd стоит AddressRandomization=once. Файлы .link ставят MACAddressPolicy=none, сохраняя заводской MAC для провайдера и Wake-on-LAN."
         }
       },
       {
         id: "gpu",
         title: "Видеодрайверы",
         paragraphs: [
-          "Установщик сначала спрашивает производителя видеокарты, потом показывает подходящие драйверы с короткой подсказкой. Если вместе с запасным linux-lts выбран NVIDIA Open или гибрид, ставится один пакет nvidia-open-dkms и headers обоих ядер — конфликта с nvidia-open-lts нет."
+          "Установщик сначала спрашивает производителя видеокарты, потом предлагает подходящие драйверы. При выборе запасного linux-lts с NVIDIA Open или гибридом ставится один nvidia-open-dkms и headers для обоих ядер без конфликтов."
         ],
         table: {
           headers: ["Пункт", "Для каких карт", "Что ставится"],
@@ -65,32 +89,20 @@ const DOCS = {
         id: "storage",
         title: "Локальное хранилище kyokai-storage",
         paragraphs: [
-          "При установке можно включить простое веб-хранилище для фото, видео и файлов в домашней Wi-Fi сети. Папка лежит в /srv/kyokai-storage (в домашнем каталоге есть ссылка ~/Storage), веб-интерфейс слушает порт 8090."
+          "Встроенное веб-хранилище для домашней сети. Файлы лежат в /srv/kyokai-storage (симлинк ~/Storage), интерфейс работает на порту 8090 и открыт в nftables только для частных подсетей (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16)."
         ],
         bullets: [
-          "Файлы можно кидать прямо в ~/Storage или загружать с телефона через браузер.",
-          "Картинки и видео открываются прямо на странице, поддерживается перемотка видео (HTTP Range).",
-          "Порт 8090 открывается в nftables только для локальных подсетей (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).",
-          "Состояние и адрес для телефона: kyokai-storage. Включить/выключить позже: sudo kyokai-storage enable | disable."
-        ]
-      },
-      {
-        id: "screenshots",
-        title: "Скриншоты",
-        paragraphs: [
-          "Для графических сессий ставятся grim, slurp и wl-clipboard (на Wayland) или maim и xclip (на X11). Скриншот сразу копируется в буфер обмена — можно вставлять через Ctrl+V."
+          "При первом запуске на пустом каталоге создаются папки Photos, Videos, Notes и Docs. Внутри папок доступны вкладки фильтрации по категориям.",
+          "Фото и видео отображаются в masonry-галерее без рамок и подписей. Дата, размер, скачивание, переименование, перенос и удаление открываются по клику.",
+          "Вставка из буфера обмена (Ctrl+V): изображения, файлы и обычный текст сразу загружаются в текущую папку.",
+          "Текстовые файлы редактируются прямо в браузере (Ctrl+S), видео поддерживает перемотку (HTTP Range), скачивание отдаётся с Content-Disposition: attachment."
         ],
-        table: {
-          headers: ["Клавиши / команда", "Действие"],
-          rows: [
-            ["Print (kyokai-screenshot full)", "Снимок всего экрана в буфер обмена."],
-            ["Shift + Print (kyokai-screenshot region)", "Выбор области мышью и копирование в буфер."]
-          ]
-        },
-        note: {
-          title: "Готовые хоткеи",
-          body: "Для labwc конфиг ~/.config/labwc/rc.xml прописывается сразу при установке. Для sway, hyprland и i3 кладутся готовые фрагменты конфига."
-        }
+        codeBlocks: [
+          {
+            label: "Перенос хранилища на другой ПК",
+            code: "kyokai-storage pack\nsudo kyokai-storage unpack kyokai-storage-YYYYMMDD.tar.zst"
+          }
+        ]
       },
       {
         id: "commands",
@@ -98,34 +110,36 @@ const DOCS = {
         table: {
           headers: ["Команда", "Что делает"],
           rows: [
-            ["kyokai-storage [status]", "Статус локального хранилища, путь ~/Storage, число файлов и адрес в сети."],
-            ["sudo kyokai-storage enable|disable", "Включить или выключить хранилище и правило nftables для порта 8090."],
+            ["kyokai-storage [status]", "Статус хранилища, путь ~/Storage, число файлов и LAN URL."],
+            ["kyokai-storage pack [file.tar.zst]", "Упаковать хранилище в один архив tar.zst для переноса."],
+            ["sudo kyokai-storage unpack <file>", "Проверить и распаковать архив в хранилище на другом ПК."],
+            ["sudo kyokai-storage enable|disable", "Включить или выключить сервис и правило nftables (:8090)."],
             ["kyokai-screenshot [region]", "Скриншот экрана или области в буфер обмена."],
-            ["kyokai-doctor", "Проверка ядер, /boot, OOM, NTP, nftables, UEFI, keyring, ошибок Btrfs и SMART."],
-            ["kyokai-status", "Параметры монтирования Btrfs, место на /boot, zram, сироты, .pacnew и службы."],
-            ["sudo kyokai-clean [--deep]", "Чистка кэша пакетов, логов, корзины/миниатюр старше 30 дней, flatpak и сирот."],
+            ["kyokai-doctor", "Проверка ядер, /boot, OOM, NTP, nftables, UEFI, keyring, Btrfs и SMART."],
+            ["kyokai-status", "Монтирование Btrfs, место на /boot, zram, сироты, .pacnew и службы."],
+            ["sudo kyokai-clean [--deep]", "Чистка кэша, логов, старой корзины/миниатюр, flatpak и сирот."],
             ["sudo kyokai-rollback <num>", "Откат на снэпшот Snapper (старый @ сохраняется как @.broken)."],
-            ["sudo kyokai-boot-repair", "Удаляет дубликаты Kyokai в UEFI NVRAM, создаёт запись заново и обновляет limine.conf."],
-            ["sudo kyokai-mirrors", "Тестирует скорость зеркал Arch и записывает топ-5."],
-            ["sudo kyokai-update", "Обновляет конфиги с GitHub; локальные правки в nftables/MAC/iwd/earlyoom не трогает (.kyokainew)."],
-            ["kyokai-fastfetch", "Запуск fastfetch (берёт ~/.config/fastfetch/config.jsonc, иначе подбирает размер логотипа)."]
+            ["sudo kyokai-boot-repair", "Очистка дубликатов UEFI, создание записи и пересборка limine.conf."],
+            ["sudo kyokai-mirrors", "Тест скорости зеркал Arch и выбор топ-5."],
+            ["sudo kyokai-update", "Обновление конфигов с GitHub с сохранением локальных правок (.kyokainew)."],
+            ["kyokai-fastfetch", "Запуск fastfetch (пользовательский конфиг или адаптивный логотип)."]
           ]
         }
       },
       {
         id: "qemu",
-        title: "Проверка в QEMU",
+        title: "Запуск в QEMU",
         codeBlocks: [
           {
-            label: "Создать диск",
+            label: "Создать диск и NVRAM",
             code: "qemu-img create -f qcow2 kyokai-test.qcow2 32G\ncp /usr/share/edk2/x64/OVMF_VARS.4m.fd ./OVMF_VARS.fd"
           },
           {
-            label: "Запустить установщик (UEFI)",
-            code: "qemu-system-x86_64 -machine q35 -enable-kvm -m 4096 -smp 4 \\\n  -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \\\n  -drive if=pflash,format=raw,file=./OVMF_VARS.fd \\\n  -drive file=kyokai-test.qcow2,format=qcow2,if=virtio \\\n  -cdrom kyokai-linux-*-x86_64.iso -boot d \\\n  -device virtio-vga-gl -display gtk,gl=on \\\n  -netdev user,id=net0 -device virtio-net-pci,netdev=net0"
+            label: "Загрузить установщик (UEFI)",
+            code: "qemu-system-x86_64 -machine q35 -enable-kvm -m 4096 -smp 4 \\\n  -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \\\n  -drive if=pflash,format=raw,file=./OVMF_VARS.fd \\\n  -drive file=kyokai-test.qcow2,format=qcow2,if=virtio \\\n  -cdrom out/kyokai-linux-*-x86_64.iso -boot d \\\n  -device virtio-vga-gl -display gtk,gl=on \\\n  -netdev user,id=net0 -device virtio-net-pci,netdev=net0"
           },
           {
-            label: "Запустить установленную систему",
+            label: "Загрузить установленную систему",
             code: "qemu-system-x86_64 -machine q35 -enable-kvm -m 4096 -smp 4 \\\n  -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \\\n  -drive if=pflash,format=raw,file=./OVMF_VARS.fd \\\n  -drive file=kyokai-test.qcow2,format=qcow2,if=virtio \\\n  -device virtio-vga-gl -display gtk,gl=on \\\n  -netdev user,id=net0 -device virtio-net-pci,netdev=net0"
           }
         ]
@@ -134,9 +148,9 @@ const DOCS = {
         id: "limits",
         title: "Ограничения",
         bullets: [
-          "match_snapshot_kernel подбирает ядро для снэпшота по семейству (cachyos, lts, zen, arch), а не по точной версии. После обновления ядра старый снэпшот может открыться в TTY до sudo kyokai-rollback <num>.",
-          "kyokai-update качает файлы с ветки main по HTTPS без проверки подписи. Пользовательские файлы сохраняются рядом как .kyokainew.",
-          "Пакетный репозиторий [kyokai] (out/repo/**) сейчас выгружается только в артефакт GitHub Actions, на Pages лежит только документация."
+          "match_snapshot_kernel подбирает ядро для снэпшота по семейству (cachyos, lts, zen, arch), а не по точной версии.",
+          "kyokai-update скачивает файлы с ветки main по HTTPS без проверки подписи.",
+          "Репозиторий [kyokai] (out/repo/**) пока публикуется только как артефакт GitHub Actions."
         ]
       }
     ]
@@ -144,10 +158,8 @@ const DOCS = {
   en: {
     navLabel: "Sections",
     title: "KyokaiLinux",
-    lead: "Small Arch Linux setup with Btrfs (zstd:3), Limine, and a plain console installer.",
-    meta: "Version 1.1.3 · x86_64 · ISO ~678 MiB · BIOS and UEFI",
-    themeLight: "Light",
-    themeDark: "Dark",
+    lead: "Minimal Arch Linux setup with Btrfs (zstd:3), Limine, and a clean console installer.",
+    meta: "Version 1.1.4 · x86_64 · ISO ~678 MiB · BIOS and UEFI",
     copy: "Copy",
     copied: "Copied",
     sections: [
@@ -155,16 +167,42 @@ const DOCS = {
         id: "about",
         title: "Overview",
         paragraphs: [
-          "KyokaiLinux is Arch Linux with sane defaults baked in. It creates Btrfs subvolumes @, @home, @log, @pkg, and optional @snapshots with zstd:3 compression, plus a 1024 MiB EFI partition so two kernels fit without running out of space.",
-          "The installed system uses en_US.UTF-8 with wqy-microhei included. The installer supports English, Russian, Japanese, Spanish, and Chinese, including translated timezone regions and major cities."
+          "KyokaiLinux is Arch Linux with sane defaults baked in. It creates Btrfs subvolumes @, @home, @log, @pkg, and optional @snapshots with zstd:3 compression, plus a 1024 MiB EFI partition so two kernels fit comfortably.",
+          "The installed system uses en_US.UTF-8 with wqy-microhei included. The installer supports English, Russian, Japanese, Spanish, and Chinese with localized timezone regions and city names."
         ],
         bullets: [
           "Limine bootloader (2s timeout) with snapshot entries and an in-RAM rescue shell (break=premount).",
           "Kernels: linux, linux-zen, linux-lts, or linux-cachyos, with optional backup linux-lts.",
-          "34 desktop environments and window managers; only one display manager is enabled.",
-          "Responsive fastfetch (small, medium, large Braille logo) loaded from both /etc/profile.d/ and ~/.bashrc. Custom ~/.config/fastfetch/config.jsonc takes priority.",
+          "Isolated multi-DE/WM installation across 34 choices without duplicate terminals, file managers, or launchers. Only one display manager is enabled.",
+          "Shared browser cookies and logins across KDE Plasma, Hyprland, and labwc via gnome-keyring (KWallet Secrets API disabled).",
+          "The gaming preset installs lib32 GPU drivers, gaming tools, and Steam.",
+          "Adaptive white fastfetch (small, medium, large) with bold hostname@username and OS Age, no :: or separator lines. Loaded from /etc/profile.d/ and ~/.bashrc; ~/.config/fastfetch/config.jsonc takes priority.",
           "96-kyokai-os-release.hook restores /usr/lib/os-release after filesystem package upgrades."
         ]
+      },
+      {
+        id: "desktops",
+        title: "Desktops and keybinds",
+        paragraphs: [
+          "Hyprland (0.57+, hyprland.lua) and labwc ship in a dark monochrome style with an Apps button (fuzzel), workspaces 1 2 3, clock, CPU, and RAM (used/total, %), with no IP or volume clutter. Dark GTK3/GTK4 styling (Adwaita-dark + gtk.css) makes pcmanfm dark out of the box."
+        ],
+        table: {
+          headers: ["Shortcut", "labwc", "Hyprland"],
+          rows: [
+            ["Win + Enter", "Terminal", "Terminal"],
+            ["Win + B", "Browser (kyokai-browser)", "Browser (kyokai-browser)"],
+            ["Win + F", "App launcher (fuzzel)", "App launcher (fuzzel)"],
+            ["Win + E", "File manager (pcmanfm)", "File manager"],
+            ["Win + Q", "Close window", "Close window"],
+            ["Win + M", "Maximize window", "Maximize window"],
+            ["Win + Shift + F", "Fullscreen", "Fullscreen"],
+            ["Print / Shift+Print", "Screenshot to clipboard", "Screenshot to clipboard"]
+          ]
+        },
+        note: {
+          title: "labwc desktop menu",
+          body: "Right-clicking the desktop shows only Terminal, Reconfigure, and Exit."
+        }
       },
       {
         id: "network",
@@ -172,20 +210,20 @@ const DOCS = {
         table: {
           headers: ["Option", "How it works", "When to pick it"],
           rows: [
-            ["NetworkManager", "Standard daemon with tray applets, nmtui, and nmcli. Handles VPNs, proxies, and hot-plugging easily.", "Most desktops and laptops."],
-            ["systemd-networkd + iwd", "DHCP/links handled by systemd-networkd, Wi-Fi handled by iwd (iwctl). Fewer background daemons.", "Low-RAM systems or people who prefer plain text configs."]
+            ["NetworkManager", "Daemon with tray applets, nmtui, and nmcli. Easy VPNs, proxies, and hot-plugging.", "Most desktops and laptops (~20–30 MB RAM)."],
+            ["systemd-networkd + iwd", "DHCP/links via systemd-networkd, Wi-Fi via iwd (iwctl). Fewer background daemons.", "Minimal RAM footprint and plain text configs."]
           ]
         },
         note: {
           title: "MAC addresses",
-          body: "NetworkManager uses wifi.scan-rand-mac-address=yes, wifi.cloned-mac-address=stable, and ethernet.cloned-mac-address=preserve. iwd uses AddressRandomization=once. systemd.link sets MACAddressPolicy=none on wired and wireless so factory Ethernet MACs stay intact."
+          body: "NetworkManager uses wifi.scan-rand-mac-address=yes, wifi.cloned-mac-address=stable, and ethernet.cloned-mac-address=preserve. iwd uses AddressRandomization=once. systemd .link files set MACAddressPolicy=none so factory Ethernet MACs stay intact."
         }
       },
       {
         id: "gpu",
         title: "GPU drivers",
         paragraphs: [
-          "The installer asks for the GPU vendor first, then shows matching drivers. With backup linux-lts + NVIDIA Open or Hybrid, it installs one nvidia-open-dkms package plus headers for both kernels so pacman does not hit an nvidia-open-lts conflict."
+          "The installer asks for the GPU vendor first, then lists matching drivers. With backup linux-lts + NVIDIA Open or Hybrid, it installs a single nvidia-open-dkms package plus headers for both kernels."
         ],
         table: {
           headers: ["Option", "Hardware", "Packages"],
@@ -194,7 +232,7 @@ const DOCS = {
             ["Intel Modern", "Broadwell (2015+), UHD, Iris Xe, Arc.", "mesa, vulkan-intel, intel-media-driver"],
             ["Intel Legacy", "Older Intel Gen4–Gen7.", "mesa, vulkan-intel, libva-intel-driver"],
             ["NVIDIA Open", "RTX 20/30/40/50 and GTX 16.", "nvidia-open* / nvidia-open-dkms, nvidia-utils, nvidia-settings, libva-nvidia-driver"],
-            ["NVIDIA Nouveau", "Older GTX 700/900/1000 or open-source driver.", "mesa, vulkan-nouveau, xf86-video-nouveau"],
+            ["NVIDIA Nouveau", "Older GTX 700/900/1000 or open driver.", "mesa, vulkan-nouveau, xf86-video-nouveau"],
             ["Hybrid", "Intel/AMD iGPU + NVIDIA dGPU laptops.", "iGPU stack + NVIDIA Open"],
             ["VM", "QEMU/VirtIO, VMware, VirtualBox.", "mesa, vulkan-swrast + guest tools"]
           ]
@@ -204,28 +242,20 @@ const DOCS = {
         id: "storage",
         title: "Local Wi-Fi storage (kyokai-storage)",
         paragraphs: [
-          "Optional built-in web file share for photos, videos, and files on your home LAN. Files live in /srv/kyokai-storage (symlinked to ~/Storage) and are served on port 8090."
+          "Optional built-in LAN web share for photos, videos, notes, and files. Data lives in /srv/kyokai-storage (symlinked at ~/Storage) on port 8090, allowed in nftables only for private subnets (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16)."
         ],
         bullets: [
-          "Drop files into ~/Storage or upload from a phone browser over Wi-Fi.",
-          "Inline image previews and video playback with HTTP Range seeking.",
-          "Firewall rule only allows private LAN subnets (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).",
-          "Check status and LAN URL with kyokai-storage; toggle later with sudo kyokai-storage enable | disable."
-        ]
-      },
-      {
-        id: "screenshots",
-        title: "Screenshots",
-        paragraphs: [
-          "GUI installs include grim, slurp, and wl-clipboard on Wayland, or maim and xclip on X11. Captures go straight to the clipboard."
+          "On first start with an empty folder, Photos, Videos, Notes, and Docs are created automatically. Inside folders, filter tabs sort by category.",
+          "Borderless Pinterest-style masonry gallery for photos and videos. Filename, date, size, Download, Rename, Move, and Delete appear on click.",
+          "Clipboard paste (Ctrl+V) uploads images, files, or quick text notes directly into the current folder.",
+          "Inline text editor (Ctrl+S), HTTP Range video seeking, and attachment downloads via ?dl=1."
         ],
-        table: {
-          headers: ["Shortcut / command", "Action"],
-          rows: [
-            ["Print (kyokai-screenshot full)", "Copy full screen to clipboard."],
-            ["Shift + Print (kyokai-screenshot region)", "Select an area and copy to clipboard."]
-          ]
-        }
+        codeBlocks: [
+          {
+            label: "Transfer storage to another PC",
+            code: "kyokai-storage pack\nsudo kyokai-storage unpack kyokai-storage-YYYYMMDD.tar.zst"
+          }
+        ]
       },
       {
         id: "commands",
@@ -234,18 +264,38 @@ const DOCS = {
           headers: ["Command", "Purpose"],
           rows: [
             ["kyokai-storage [status]", "Show service state, ~/Storage path, file count, and LAN URL."],
-            ["sudo kyokai-storage enable|disable", "Toggle service and LAN nftables rule for port 8090."],
+            ["kyokai-storage pack [file.tar.zst]", "Archive storage into a portable tar.zst file."],
+            ["sudo kyokai-storage unpack <file>", "Validate and extract an archive into storage on another PC."],
+            ["sudo kyokai-storage enable|disable", "Toggle service and LAN nftables rule (:8090)."],
             ["kyokai-screenshot [region]", "Capture full screen or area to clipboard."],
             ["kyokai-doctor", "Check kernels, /boot, OOM, NTP, nftables, UEFI, keyring, Btrfs, SMART."],
-            ["kyokai-status", "Show Btrfs flags, /boot free space, zram, orphans, .pacnew, and services."],
-            ["sudo kyokai-clean [--deep]", "Clean package cache, journal, old Trash/thumbnails, unused flatpaks, orphans."],
+            ["kyokai-status", "Show Btrfs flags, /boot free space, zram, orphans, .pacnew, services."],
+            ["sudo kyokai-clean [--deep]", "Clean caches, journal, old Trash/thumbnails, flatpaks, orphans."],
             ["sudo kyokai-rollback <num>", "Promote Snapper snapshot #num to @."],
-            ["sudo kyokai-boot-repair", "Remove duplicate Kyokai UEFI entries, recreate entry, rebuild limine.conf."],
+            ["sudo kyokai-boot-repair", "Clean duplicate UEFI entries, recreate entry, rebuild limine.conf."],
             ["sudo kyokai-mirrors", "Benchmark Arch mirrors and keep the top 5."],
-            ["sudo kyokai-update", "Pull configs from GitHub main; keeps user edits as .kyokainew."],
-            ["kyokai-fastfetch", "Run fastfetch with ~/.config/fastfetch/config.jsonc or adaptive logo."]
+            ["sudo kyokai-update", "Pull configs from GitHub main; keeps local edits as .kyokainew."],
+            ["kyokai-fastfetch", "Run fastfetch with user config or adaptive logo."]
           ]
         }
+      },
+      {
+        id: "qemu",
+        title: "Run in QEMU",
+        codeBlocks: [
+          {
+            label: "Create disk and NVRAM",
+            code: "qemu-img create -f qcow2 kyokai-test.qcow2 32G\ncp /usr/share/edk2/x64/OVMF_VARS.4m.fd ./OVMF_VARS.fd"
+          },
+          {
+            label: "Boot installer (UEFI)",
+            code: "qemu-system-x86_64 -machine q35 -enable-kvm -m 4096 -smp 4 \\\n  -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \\\n  -drive if=pflash,format=raw,file=./OVMF_VARS.fd \\\n  -drive file=kyokai-test.qcow2,format=qcow2,if=virtio \\\n  -cdrom out/kyokai-linux-*-x86_64.iso -boot d \\\n  -device virtio-vga-gl -display gtk,gl=on \\\n  -netdev user,id=net0 -device virtio-net-pci,netdev=net0"
+          },
+          {
+            label: "Boot installed system",
+            code: "qemu-system-x86_64 -machine q35 -enable-kvm -m 4096 -smp 4 \\\n  -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \\\n  -drive if=pflash,format=raw,file=./OVMF_VARS.fd \\\n  -drive file=kyokai-test.qcow2,format=qcow2,if=virtio \\\n  -device virtio-vga-gl -display gtk,gl=on \\\n  -netdev user,id=net0 -device virtio-net-pci,netdev=net0"
+          }
+        ]
       },
       {
         id: "limits",
@@ -253,7 +303,7 @@ const DOCS = {
         bullets: [
           "match_snapshot_kernel matches by kernel family rather than exact version string.",
           "kyokai-update fetches raw files over HTTPS from main without signature verification.",
-          "The [kyokai] pacman repo (out/repo/**) is currently only uploaded as a GitHub Actions artifact."
+          "The [kyokai] pacman repo (out/repo/**) is currently published only as a GitHub Actions artifact."
         ]
       }
     ]
@@ -262,9 +312,7 @@ const DOCS = {
     navLabel: "目次",
     title: "KyokaiLinux",
     lead: "Btrfs (zstd:3)・Limine・シンプルなコンソールインストーラーを備えた軽量 Arch Linux 構成。",
-    meta: "1.1.3 · x86_64 · ISO ~678 MiB · BIOS / UEFI",
-    themeLight: "ライト",
-    themeDark: "ダーク",
+    meta: "1.1.4 · x86_64 · ISO ~678 MiB · BIOS / UEFI",
     copy: "コピー",
     copied: "完了",
     sections: [
@@ -273,9 +321,10 @@ const DOCS = {
         title: "概要",
         bullets: [
           "ESP は 1024 MiB。2 カーネル + initramfs を余裕をもって格納できます。",
-          "GPU はベンダー → ドライバの 2 段階選択。backup linux-lts + NVIDIA Open 時は nvidia-open-dkms を 1 つだけ導入します。",
-          "fastfetch は .bashrc と /etc/profile.d から読み込まれ、端末サイズに合わせて small/medium/large を自動選択します。",
-          "kyokai-storage で ~/Storage を LAN (:8090) に公開でき、Print / Shift+Print でクリップボードへスクリーンショットを保存できます。"
+          "複数 DE/WM を重複アプリなしで共存させ、gnome-keyring でブラウザの Cookie とログイン情報を共有します。",
+          "ゲームプリセット有効時は Steam も自動で導入します。",
+          "labwc は右クリックメニューを Terminal / Reconfigure / Exit のみに簡素化し、Win+Enter / Win+B / Win+Q / Win+F を標準設定。Hyprland 0.57 はモノクロの hyprland.lua + waybar を生成します。",
+          "kyokai-storage はフォルダ優先表示・枠なし masonry ギャラリー・Ctrl+V 貼り付け・pack / unpack での一括移行に対応します。"
         ]
       }
     ]
@@ -284,9 +333,7 @@ const DOCS = {
     navLabel: "Secciones",
     title: "KyokaiLinux",
     lead: "Configuración ligera de Arch Linux con Btrfs (zstd:3), Limine e instalador en consola.",
-    meta: "1.1.3 · x86_64 · ISO ~678 MiB · BIOS / UEFI",
-    themeLight: "Claro",
-    themeDark: "Oscuro",
+    meta: "1.1.4 · x86_64 · ISO ~678 MiB · BIOS / UEFI",
     copy: "Copiar",
     copied: "Listo",
     sections: [
@@ -295,8 +342,10 @@ const DOCS = {
         title: "Resumen",
         bullets: [
           "ESP de 1024 MiB, selección de GPU en dos pasos y fix de nvidia-open-dkms con linux-lts.",
-          "fastfetch adaptable cargado también desde ~/.bashrc (respetando ~/.config/fastfetch/config.jsonc).",
-          "kyokai-storage comparte ~/Storage en la red local (:8090) y Print / Shift+Print copian capturas al portapapeles."
+          "Varios entornos DE/WM sin duplicar apps, compartiendo sesiones de navegador mediante gnome-keyring.",
+          "El perfil de juegos incluye Steam automáticamente.",
+          "labwc usa menú mínimo (Terminal, Reconfigure, Exit) con Win+Enter, Win+B, Win+Q y Win+F; Hyprland 0.57 usa hyprland.lua y waybar monocromático.",
+          "kyokai-storage ofrece vista por carpetas, galería masonry sin bordes, pegado Ctrl+V y transferencia con kyokai-storage pack / unpack."
         ]
       }
     ]
@@ -305,9 +354,7 @@ const DOCS = {
     navLabel: "目录",
     title: "KyokaiLinux",
     lead: "基于 Arch Linux 的轻量配置，使用 Btrfs (zstd:3)、Limine 和简洁控制台安装器。",
-    meta: "1.1.3 · x86_64 · ISO ~678 MiB · BIOS / UEFI",
-    themeLight: "浅色",
-    themeDark: "深色",
+    meta: "1.1.4 · x86_64 · ISO ~678 MiB · BIOS / UEFI",
     copy: "复制",
     copied: "已复制",
     sections: [
@@ -316,13 +363,18 @@ const DOCS = {
         title: "概述",
         bullets: [
           "ESP 1024 MiB，两步选择显卡驱动，修复备用 linux-lts + nvidia-open-dkms 冲突。",
-          "fastfetch 已在 ~/.bashrc 中引入，GUI 终端也可自适应三档尺寸，并优先读取用户配置。",
-          "可选 kyokai-storage 将 ~/Storage 共享到局域网 (:8090)；Print / Shift+Print 截图直接进剪贴板。"
+          "多桌面环境去重共存，并通过 gnome-keyring 在 KDE、Hyprland 和 labwc 间共享浏览器 Cookie。",
+          "开启游戏预设时会自动安装 Steam。",
+          "labwc 精简右键菜单为 Terminal / Reconfigure / Exit，默认快捷键 Win+Enter / B / Q / F；Hyprland 0.57 使用单色 hyprland.lua 与 waybar。",
+          "kyokai-storage 支持文件夹优先浏览、无边框瀑布流图库、Ctrl+V 剪贴板上传以及 pack / unpack 一键迁移。"
         ]
       }
     ]
   }
 };
+
+const ICON_SUN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+const ICON_MOON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -340,9 +392,8 @@ function applyTheme(theme) {
   currentTheme = theme;
   document.documentElement.dataset.theme = theme;
   localStorage.setItem("kyokai_theme", theme);
-  const data = DOCS[currentLang] || DOCS.ru;
-  document.getElementById("theme-toggle").textContent =
-    theme === "dark" ? data.themeLight : data.themeDark;
+  document.getElementById("theme-toggle").innerHTML =
+    theme === "dark" ? ICON_SUN : ICON_MOON;
 }
 
 function buildCodeBlock(item, labels) {
@@ -384,8 +435,8 @@ function render(lang) {
   document.getElementById("doc-title").textContent = data.title;
   document.getElementById("doc-lead").textContent = data.lead;
   document.getElementById("doc-meta").textContent = data.meta;
-  document.getElementById("theme-toggle").textContent =
-    currentTheme === "dark" ? data.themeLight : data.themeDark;
+  document.getElementById("theme-toggle").innerHTML =
+    currentTheme === "dark" ? ICON_SUN : ICON_MOON;
 
   const toc = document.getElementById("toc");
   const container = document.getElementById("sections");
@@ -450,6 +501,22 @@ function render(lang) {
     }
     container.appendChild(section);
   });
+
+  if (window._kyokaiSpy) window._kyokaiSpy.disconnect();
+  if ("IntersectionObserver" in window) {
+    const spy = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          const id = entry.target.id;
+          toc.querySelectorAll("a").forEach((a) => {
+            a.classList.toggle("active", a.getAttribute("href") === "#" + id);
+          });
+        }
+      }
+    }, { rootMargin: "-15% 0px -70% 0px" });
+    container.querySelectorAll(".doc-section").forEach((s) => spy.observe(s));
+    window._kyokaiSpy = spy;
+  }
 }
 
 document.querySelectorAll(".lang-switch button").forEach((btn) => {

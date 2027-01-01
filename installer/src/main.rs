@@ -31,7 +31,7 @@ use crate::disk::{RollbackStack, backup_partition_table};
 use crate::install::run_install;
 use crate::model::OS_NAME;
 use crate::probe::probe_system;
-use crate::state::{App, InstallMessage, Modal, Screen};
+use crate::state::{App, InstallMessage, InstallStats, Modal, Screen};
 
 fn apply_linux_vt_monochrome() {
     if env::var("TERM").as_deref() == Ok("linux") {
@@ -211,12 +211,16 @@ fn spawn_installer(app: &mut App) -> Receiver<InstallMessage> {
     let mut rollback = std::mem::take(&mut app.rollback);
     thread::spawn(move || {
         let tx_prog = tx.clone();
-        let tx_log = tx.clone();
+        let tx_step = tx.clone();
+        let tx_stats = tx.clone();
         let mut on_progress = |p: f64, stage: String| {
             let _ = tx_prog.send(InstallMessage::Progress(p, stage));
         };
-        let mut on_log = |line: String| {
-            let _ = tx_log.send(InstallMessage::Log(line));
+        let mut on_step = |line: String| {
+            let _ = tx_step.send(InstallMessage::Step(line));
+        };
+        let mut on_stats = |stats: InstallStats| {
+            let _ = tx_stats.send(InstallMessage::Stats(stats));
         };
         let result = run_install(
             &cfg,
@@ -225,14 +229,12 @@ fn spawn_installer(app: &mut App) -> Receiver<InstallMessage> {
             cancel,
             &mut rollback,
             &mut on_progress,
-            &mut on_log,
+            &mut on_step,
+            &mut on_stats,
         );
         if result.is_err() && !rollback.is_empty() {
-            let _ = tx.send(InstallMessage::Log("Rolling back disk changes...".to_string()));
-            let tx_rb = tx.clone();
-            let mut rb_log = |line: String| {
-                let _ = tx_rb.send(InstallMessage::Log(line));
-            };
+            let _ = tx.send(InstallMessage::Step("Restoring disk layout...".to_string()));
+            let mut rb_log = |_line: String| {};
             let _ = rollback.rollback_all(dry_run, &mut rb_log);
         }
         let _ = tx.send(InstallMessage::Finished(result, rollback));
@@ -313,8 +315,13 @@ fn main() -> io::Result<()> {
                             app.install_progress = p;
                             app.install_stage = stage;
                         }
-                        InstallMessage::Log(line) => {
-                            app.install_logs.push(line);
+                        InstallMessage::Step(line) => {
+                            if app.install_steps.last().map(|s| s.as_str()) != Some(line.as_str()) {
+                                app.install_steps.push(line);
+                            }
+                        }
+                        InstallMessage::Stats(stats) => {
+                            app.install_stats = stats;
                         }
                         InstallMessage::Finished(result, returned_rb) => {
                             app.rollback = returned_rb;

@@ -1,7 +1,7 @@
-use crate::catalog::{DESKTOPS, find_desktop};
+use crate::catalog::{DESKTOPS, find_desktop, resolve_desktop_plan};
 use crate::i18n::{
-    UiLang, desktop_cat_label, firmware_label, gpu_hint, gpu_vendor_label, network_stack_label,
-    strings, tz_city_label, tz_region_label,
+    UiLang, desktop_cat_label, firmware_label, gpu_hint, gpu_vendor_label, install_phase_label,
+    install_step_label, network_stack_label, strings, tz_city_label, tz_region_label,
 };
 use crate::mirror::format_speed;
 use crate::model::{GpuVendor, InstallTargetMode, KernelChoice, format_bytes};
@@ -11,7 +11,7 @@ use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{
-    Block, Borders, Clear, Gauge, List, ListItem, ListState, Paragraph, Wrap,
+    Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap,
 };
 
 pub fn draw(frame: &mut Frame, app: &App) {
@@ -542,6 +542,23 @@ fn draw_summary(frame: &mut Frame, area: Rect, app: &App) {
         .iter()
         .map(|id| find_desktop(id).name)
         .collect();
+    let plan = resolve_desktop_plan(&app.config.desktop_ids);
+    let shared_summary = if app.config.desktop_ids.iter().any(|id| id != "minimal-tty") {
+        let mut items = vec![plan.terminal.to_string()];
+        if !plan.file_manager.is_empty() && !items.iter().any(|x| x == plan.file_manager) {
+            items.push(plan.file_manager.to_string());
+        }
+        if let Some(wl) = plan.wayland_launcher {
+            items.push(wl.to_string());
+        }
+        if let Some(xl) = plan.x11_launcher {
+            items.push(xl.to_string());
+        }
+        items.push("gnome-keyring".to_string());
+        items.join(", ")
+    } else {
+        "-".to_string()
+    };
     let mirror_txt = match (
         &app.config.selected_mirror_url,
         app.config.selected_mirror_speed_bps,
@@ -565,6 +582,7 @@ fn draw_summary(frame: &mut Frame, area: Rect, app: &App) {
         ),
         (s.lbl_gpu, app.config.gpu.label().to_string()),
         (s.lbl_env, env_names.join(", ")),
+        (s.lbl_shared, shared_summary),
         (s.lbl_mirror, mirror_txt),
         (s.lbl_host, app.config.hostname.clone()),
         (s.lbl_user, app.config.username.clone()),
@@ -596,11 +614,16 @@ fn draw_summary(frame: &mut Frame, area: Rect, app: &App) {
             },
         ),
     ];
-    let rect = centered_box(area, 68, (rows.len() as u16) + 8);
+    let rect = centered_box(area, 68, (rows.len() as u16) + 7);
     let body = draw_shell(frame, rect, app.screen.title(app.lang));
+    let gap = if body.height >= 20 { 1 } else { 0 };
     let parts = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Min(4), Constraint::Length(1), Constraint::Length(2)])
+        .constraints([
+            Constraint::Min(4),
+            Constraint::Length(gap),
+            Constraint::Length(2),
+        ])
         .split(body);
     let lines: Vec<Line> = rows
         .into_iter()
@@ -628,30 +651,123 @@ fn draw_summary(frame: &mut Frame, area: Rect, app: &App) {
 }
 
 fn draw_installing(frame: &mut Frame, area: Rect, app: &App) {
-    let rect = centered_box(area, 64, 12);
+    let s = strings(app.lang);
+    let rect = centered_box(area, 68, 16);
     let body = draw_shell(frame, rect, app.screen.title(app.lang));
     let parts = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1),
             Constraint::Length(1),
-            Constraint::Min(2),
+            Constraint::Length(5),
+            Constraint::Length(1),
+            Constraint::Min(3),
         ])
         .split(body);
     let ratio = app.install_progress.clamp(0.0, 1.0);
-    let gauge = Gauge::default()
-        .gauge_style(theme::bar())
-        .style(theme::dim())
-        .ratio(ratio)
-        .label(format!("{:.0}% {}", ratio * 100.0, app.install_stage));
-    frame.render_widget(gauge, parts[0]);
-    let max_lines = parts[2].height as usize;
-    let start = app.install_logs.len().saturating_sub(max_lines);
-    let lines: Vec<Line> = app.install_logs[start..]
+    let pct_str = format!("{:>3.0}%", ratio * 100.0);
+    let bar_w = parts[0].width.saturating_sub(6) as usize;
+    let filled = ((ratio * bar_w as f64).round() as usize).min(bar_w);
+    let empty = bar_w.saturating_sub(filled);
+    let bar_line = Line::from(vec![
+        Span::styled(pct_str, theme::title()),
+        Span::raw("  "),
+        Span::styled(" ".repeat(filled), theme::bar()),
+        Span::styled("░".repeat(empty), theme::dim()),
+    ]);
+    frame.render_widget(Paragraph::new(bar_line), parts[0]);
+    let st = &app.install_stats;
+    let phase_raw = if st.phase.is_empty() {
+        app.install_stage.as_str()
+    } else {
+        st.phase.as_str()
+    };
+    let phase_txt = install_phase_label(app.lang, phase_raw);
+    let pkg_txt = if st.total_pkgs > 0 {
+        let done = if st.installed_pkgs > 0 {
+            st.installed_pkgs
+        } else {
+            st.downloaded_pkgs
+        };
+        format!(
+            "{} / {}  ({} {} / {} {})",
+            done, st.total_pkgs, s.inst_dl, st.downloaded_pkgs, s.inst_inst, st.installed_pkgs
+        )
+    } else if st.installed_pkgs > 0 || st.downloaded_pkgs > 0 {
+        format!(
+            "{} {} / {} {}",
+            s.inst_dl, st.downloaded_pkgs, s.inst_inst, st.installed_pkgs
+        )
+    } else {
+        "-".to_string()
+    };
+    let speed_txt = if st.speed_bps > 0 {
+        format_speed(st.speed_bps)
+    } else {
+        "-".to_string()
+    };
+    let dl_txt = if st.downloaded_bytes > 0 {
+        format_bytes(st.downloaded_bytes)
+    } else {
+        "-".to_string()
+    };
+    let cur_raw = if st.current_item.is_empty() {
+        String::new()
+    } else {
+        install_phase_label(app.lang, &st.current_item)
+    };
+    let cur_txt = if cur_raw.is_empty() {
+        "-".to_string()
+    } else {
+        let max_len = parts[2].width.saturating_sub(16) as usize;
+        if cur_raw.chars().count() > max_len && max_len > 3 {
+            let cut: String = cur_raw.chars().take(max_len - 3).collect();
+            format!("{}...", cut)
+        } else {
+            cur_raw
+        }
+    };
+    let metric_lines = vec![
+        Line::from(vec![
+            Span::styled(format!("{:<14}", s.inst_phase), theme::muted()),
+            Span::styled(phase_txt, theme::base()),
+        ]),
+        Line::from(vec![
+            Span::styled(format!("{:<14}", s.inst_packages), theme::muted()),
+            Span::styled(pkg_txt, theme::base()),
+        ]),
+        Line::from(vec![
+            Span::styled(format!("{:<14}", s.inst_speed), theme::muted()),
+            Span::styled(speed_txt, theme::base()),
+        ]),
+        Line::from(vec![
+            Span::styled(format!("{:<14}", s.inst_downloaded), theme::muted()),
+            Span::styled(dl_txt, theme::base()),
+        ]),
+        Line::from(vec![
+            Span::styled(format!("{:<14}", s.inst_current), theme::muted()),
+            Span::styled(cur_txt, theme::title()),
+        ]),
+    ];
+    frame.render_widget(Paragraph::new(metric_lines), parts[2]);
+    let sep = "─".repeat(parts[3].width as usize);
+    frame.render_widget(Paragraph::new(sep).style(theme::border()), parts[3]);
+    let max_lines = parts[4].height as usize;
+    let start = app.install_steps.len().saturating_sub(max_lines);
+    let lines: Vec<Line> = app.install_steps[start..]
         .iter()
-        .map(|l| Line::from(Span::styled(l.clone(), theme::muted())))
+        .enumerate()
+        .map(|(idx, l)| {
+            let is_last = start + idx + 1 == app.install_steps.len() && !app.install_done_ok;
+            let prefix = if is_last { " > " } else { " * " };
+            let shown = install_step_label(app.lang, l);
+            Line::from(vec![
+                Span::styled(prefix, if is_last { theme::title() } else { theme::dim() }),
+                Span::styled(shown, if is_last { theme::base() } else { theme::muted() }),
+            ])
+        })
         .collect();
-    frame.render_widget(Paragraph::new(lines), parts[2]);
+    frame.render_widget(Paragraph::new(lines), parts[4]);
 }
 
 fn draw_done(frame: &mut Frame, area: Rect, app: &App) {

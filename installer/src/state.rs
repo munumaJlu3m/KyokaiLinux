@@ -95,9 +95,21 @@ pub enum Modal {
     Notice(String),
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct InstallStats {
+    pub phase: String,
+    pub current_item: String,
+    pub downloaded_pkgs: usize,
+    pub installed_pkgs: usize,
+    pub total_pkgs: usize,
+    pub downloaded_bytes: u64,
+    pub speed_bps: u64,
+}
+
 pub enum InstallMessage {
     Progress(f64, String),
-    Log(String),
+    Step(String),
+    Stats(InstallStats),
     Finished(Result<(), String>, RollbackStack),
 }
 
@@ -135,7 +147,8 @@ pub struct App {
     pub modal: Option<Modal>,
     pub install_progress: f64,
     pub install_stage: String,
-    pub install_logs: Vec<String>,
+    pub install_stats: InstallStats,
+    pub install_steps: Vec<String>,
     pub install_error: Option<String>,
     pub install_cancelled: bool,
     pub install_done_ok: bool,
@@ -210,7 +223,8 @@ impl App {
             modal: None,
             install_progress: 0.0,
             install_stage: String::new(),
-            install_logs: Vec::new(),
+            install_stats: InstallStats::default(),
+            install_steps: Vec::new(),
             install_error: None,
             install_cancelled: false,
             install_done_ok: false,
@@ -656,7 +670,8 @@ impl App {
                     return;
                 }
                 self.cancel_flag.store(false, Ordering::SeqCst);
-                self.install_logs.clear();
+                self.install_steps.clear();
+                self.install_stats = InstallStats::default();
                 self.install_progress = 0.0;
                 self.install_error = None;
                 self.install_cancelled = false;

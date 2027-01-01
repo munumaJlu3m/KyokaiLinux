@@ -23,6 +23,28 @@ const MIN_BOOT_FREE_BYTES: u64 = 60 * 1024 * 1024;
 const KYOKAI_REPO_DB: &str = "https://munumajlu3m.github.io/KyokaiLinux/repo/x86_64/kyokai.db";
 const ARCH_NEWS_URL: &str = "https://archlinux.org/feeds/news/";
 
+fn out_str(s: &str) {
+    let mut stdout = io::stdout().lock();
+    if let Err(e) = stdout.write_all(s.as_bytes()) {
+        if e.kind() == io::ErrorKind::BrokenPipe {
+            std::process::exit(0);
+        }
+        let _ = writeln!(io::stderr(), "stdout error: {}", e);
+        std::process::exit(1);
+    }
+}
+
+macro_rules! outln {
+    () => {
+        out_str("\n")
+    };
+    ($($arg:tt)*) => {{
+        let mut s = format!($($arg)*);
+        s.push('\n');
+        out_str(&s);
+    }};
+}
+
 fn match_snapshot_kernel(snap_dir: &Path, kernels: &[KernelBootEntry]) -> Option<KernelBootEntry> {
     let mod_dir = snap_dir.join("usr/lib/modules");
     let Ok(entries) = fs::read_dir(mod_dir) else {
@@ -148,31 +170,31 @@ fn cmd_welcome(once: bool) -> Result<(), String> {
     if once && already_welcomed() {
         return Ok(());
     }
-    println!();
-    println!("  KyokaiLinux  ::  btrfs zstd:3  ::  limine");
-    println!();
-    println!("  Handbook  :: {}", HANDBOOK_URL);
-    println!("  GitHub    :: {}", GITHUB_URL);
-    println!("  Telegram  :: {}", TELEGRAM_URL);
-    println!("  Discord   :: {}", DISCORD_INFO);
-    println!();
-    println!("  Commands:");
-    println!("    kyokai-status              btrfs, /boot, zram, timers");
-    println!("    kyokai-doctor              full 3-5yr health & disk check");
-    println!("    kyokai-clean [--deep]      prune cache, logs, Trash");
-    println!("    kyokai-export [file]       save native + foreign packages");
-    println!("    kyokai-restore <file>      restore package list");
-    println!("    kyokai-rollback <num>      promote snapper snapshot to @");
-    println!("    kyokai-boot-repair         rebuild UEFI entry & limine.conf");
-    println!("    kyokai-news                check Arch news for manual fixes");
-    println!("    kyokai-mirrors             pick top 5 fastest mirrors");
-    println!("    kyokai-limine              scan kernels + 1-2 snapshots");
-    println!("    kyokai-balance             smart balance (only <20% free)");
-    println!("    kyokai-nodatacow <dir>     disable CoW for VMs/DBs/torrents");
-    println!("    kyokai-storage             local Wi-Fi file storage status");
-    println!("    kyokai-screenshot [region] capture screen to clipboard");
-    println!("    kyokai-update              update configs from GitHub");
-    println!();
+    outln!();
+    outln!("  KyokaiLinux  ::  btrfs zstd:3  ::  limine");
+    outln!();
+    outln!("  Handbook  :: {}", HANDBOOK_URL);
+    outln!("  GitHub    :: {}", GITHUB_URL);
+    outln!("  Telegram  :: {}", TELEGRAM_URL);
+    outln!("  Discord   :: {}", DISCORD_INFO);
+    outln!();
+    outln!("  Commands:");
+    outln!("    kyokai-status              btrfs, /boot, zram, timers");
+    outln!("    kyokai-doctor              full 3-5yr health & disk check");
+    outln!("    kyokai-clean [--deep]      prune cache, logs, Trash");
+    outln!("    kyokai-export [file]       save native + foreign packages");
+    outln!("    kyokai-restore <file>      restore package list");
+    outln!("    kyokai-rollback <num>      promote snapper snapshot to @");
+    outln!("    kyokai-boot-repair         rebuild UEFI entry & limine.conf");
+    outln!("    kyokai-news                check Arch news for manual fixes");
+    outln!("    kyokai-mirrors             pick top 5 fastest mirrors");
+    outln!("    kyokai-limine              scan kernels + 1-2 snapshots");
+    outln!("    kyokai-balance             smart balance (only <20% free)");
+    outln!("    kyokai-nodatacow <dir>     disable CoW for VMs/DBs/torrents");
+    outln!("    kyokai-storage [pack|unpack] local Wi-Fi storage & transfer");
+    outln!("    kyokai-screenshot [region] capture screen to clipboard");
+    outln!("    kyokai-update              update configs from GitHub");
+    outln!();
     if once {
         mark_welcomed();
     }
@@ -938,6 +960,35 @@ fn service_state(name: &str) -> String {
         .unwrap_or_else(|_| "unknown".to_string())
 }
 
+fn nftables_state() -> String {
+    if is_root() {
+        let loaded = Command::new("nft")
+            .args(["list", "table", "inet", "filter"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        return if loaded {
+            "active (inet filter loaded)".to_string()
+        } else {
+            "inactive (no inet filter table)".to_string()
+        };
+    }
+    let enabled = Command::new("systemctl")
+        .args(["is-enabled", "nftables"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|_| "unknown".to_string());
+    if enabled == "enabled" {
+        "enabled (oneshot; run sudo to verify rules)".to_string()
+    } else {
+        enabled
+    }
+}
+
+fn boot_is_readable() -> bool {
+    fs::read_dir("/boot").is_ok()
+}
+
 fn du_size(path: &Path) -> Option<String> {
     if !path.exists() {
         return None;
@@ -983,23 +1034,23 @@ fn parse_btrfs_device_errors(output: &str) -> u64 {
 }
 
 fn cmd_status() -> Result<(), String> {
-    println!("KyokaiLinux status");
-    println!("──────────────────");
+    outln!("KyokaiLinux status");
+    outln!("──────────────────");
     let _ = Command::new("findmnt")
         .args(["-o", "TARGET,FSTYPE,OPTIONS", "/"])
         .status();
     if let Some(avail) = boot_free_bytes() {
-        println!("/boot free :: {} MiB", avail / (1024 * 1024));
+        outln!("/boot free :: {} MiB", avail / (1024 * 1024));
     }
     let _ = Command::new("swapon").args(["--show"]).status();
     let orphans = list_orphans();
-    println!("Orphans    :: {}", orphans.len());
+    outln!("Orphans    :: {}", orphans.len());
     let mut pacnew = Vec::new();
     collect_pacnew_files(Path::new("/etc"), &mut pacnew);
-    println!(".pacnew    :: {}", pacnew.len());
+    outln!(".pacnew    :: {}", pacnew.len());
     for p in &pacnew {
         let tag = if is_critical_pacnew(p) { " [CRITICAL]" } else { "" };
-        println!("  {}{}", p.display(), tag);
+        outln!("  {}{}", p.display(), tag);
     }
     if let Ok(out) = Command::new("systemctl")
         .args(["--failed", "--no-legend", "--plain"])
@@ -1010,7 +1061,7 @@ fn cmd_status() -> Result<(), String> {
             .filter(|l| !l.trim().is_empty())
             .map(|l| l.split_whitespace().next().unwrap_or("").to_string())
             .collect();
-        println!(
+        outln!(
             "Failed     :: {}",
             if units.is_empty() {
                 "0".to_string()
@@ -1024,10 +1075,10 @@ fn cmd_status() -> Result<(), String> {
         "ananicy-cpp",
         "systemd-oomd",
         "systemd-timesyncd",
-        "nftables",
     ] {
-        println!("{:<18}:: {}", svc, service_state(svc));
+        outln!("{:<18}:: {}", svc, service_state(svc));
     }
+    outln!("{:<18}:: {}", "nftables", nftables_state());
     let _ = Command::new("systemctl")
         .args(["list-timers", "--no-pager", "kyokai-*", "fstrim.timer"])
         .status();
@@ -1050,12 +1101,19 @@ fn check_keyring_age_days() -> Option<u64> {
 }
 
 fn cmd_doctor() -> Result<(), String> {
-    println!("KyokaiLinux doctor (1.1.3)");
-    println!("──────────────────────────");
-    let kernels = scan_boot_kernels(Path::new("/boot"));
-    println!(
+    outln!("KyokaiLinux doctor (1.1.4)");
+    outln!("──────────────────────────");
+    let boot_readable = boot_is_readable();
+    let kernels = if boot_readable {
+        scan_boot_kernels(Path::new("/boot"))
+    } else {
+        Vec::new()
+    };
+    outln!(
         "Kernels    :: {}",
-        if kernels.is_empty() {
+        if !boot_readable {
+            "(run with sudo to inspect /boot)".to_string()
+        } else if kernels.is_empty() {
             "none found in /boot".to_string()
         } else {
             kernels
@@ -1068,7 +1126,7 @@ fn cmd_doctor() -> Result<(), String> {
     if let Some(avail) = boot_free_bytes() {
         let mib = avail / (1024 * 1024);
         let mark = if mib < 60 { "WARN" } else { "OK" };
-        println!("/boot      :: {} MiB free [{}]", mib, mark);
+        outln!("/boot      :: {} MiB free [{}]", mib, mark);
     }
     let early = service_state("earlyoom");
     let oomd = service_state("systemd-oomd");
@@ -1077,11 +1135,11 @@ fn cmd_doctor() -> Result<(), String> {
     } else {
         "OK"
     };
-    println!("OOM guard  :: earlyoom={} systemd-oomd={} [{}]", early, oomd, oom_mark);
-    println!("NTP clock  :: systemd-timesyncd={}", service_state("systemd-timesyncd"));
-    println!("Firewall   :: nftables={}", service_state("nftables"));
+    outln!("OOM guard  :: earlyoom={} systemd-oomd={} [{}]", early, oomd, oom_mark);
+    outln!("NTP clock  :: systemd-timesyncd={}", service_state("systemd-timesyncd"));
+    outln!("Firewall   :: nftables={}", nftables_state());
     if Path::new("/etc/snapper/configs/root").exists() {
-        println!(
+        outln!(
             "Snapper    :: snapper-cleanup.timer={}",
             service_state("snapper-cleanup.timer")
         );
@@ -1091,11 +1149,11 @@ fn cmd_doctor() -> Result<(), String> {
     {
         let txt = String::from_utf8_lossy(&out.stdout);
         let mark = if txt.contains("Kyokai") { "OK" } else { "WARN (run kyokai-boot-repair)" };
-        println!("UEFI entry :: {}", mark);
+        outln!("UEFI entry :: {}", mark);
     }
     if let Some(days) = check_keyring_age_days() {
         let mark = if days > 90 { "WARN (>90d, run sudo pacman -Sy archlinux-keyring && sudo pacman -Syu)" } else { "OK" };
-        println!("Keyring    :: {} days old [{}]", days, mark);
+        outln!("Keyring    :: {} days old [{}]", days, mark);
     }
     if let Ok(out) = Command::new("btrfs")
         .args(["filesystem", "usage", "-b", "/"])
@@ -1103,14 +1161,14 @@ fn cmd_doctor() -> Result<(), String> {
         && let Some(pct) = parse_btrfs_unallocated_pct(&String::from_utf8_lossy(&out.stdout))
     {
         let mark = if pct < 15.0 { "WARN" } else { "OK" };
-        println!("Btrfs free :: {:.1}% unallocated [{}]", pct, mark);
+        outln!("Btrfs free :: {:.1}% unallocated [{}]", pct, mark);
     }
     if let Ok(out) = Command::new("btrfs").args(["device", "stats", "/"]).output()
         && out.status.success()
     {
         let errs = parse_btrfs_device_errors(&String::from_utf8_lossy(&out.stdout));
         let mark = if errs > 0 { "WARN (check drive/cable)" } else { "OK" };
-        println!("Btrfs errs :: {} [{}]", errs, mark);
+        outln!("Btrfs errs :: {} [{}]", errs, mark);
     }
     if let Ok(out) = Command::new("btrfs").args(["scrub", "status", "/"]).output() {
         let txt = String::from_utf8_lossy(&out.stdout);
@@ -1119,7 +1177,7 @@ fn cmd_doctor() -> Result<(), String> {
             .find(|l| l.contains("Scrub started") || l.contains("no stats available"))
             .unwrap_or("unknown")
             .trim();
-        println!("Last scrub :: {}", summary);
+        outln!("Last scrub :: {}", summary);
     }
     if let Some(root_dev) = find_btrfs_root_device()
         && let Ok(pk) = Command::new("lsblk").args(["-n", "-o", "PKNAME", &root_dev]).output()
@@ -1132,7 +1190,7 @@ fn cmd_doctor() -> Result<(), String> {
         {
             let txt = String::from_utf8_lossy(&smart.stdout);
             if let Some(line) = txt.lines().find(|l| l.contains("overall-health")) {
-                println!("SMART      :: {}", line.trim());
+                outln!("SMART      :: {}", line.trim());
             }
         }
     }
@@ -1141,7 +1199,7 @@ fn cmd_doctor() -> Result<(), String> {
         ("@pkg cache", PathBuf::from("/var/cache/pacman/pkg")),
     ] {
         if let Some(sz) = du_size(&path) {
-            println!("{:<11}:: {}", lbl, sz);
+            outln!("{:<11}:: {}", lbl, sz);
         }
     }
     if let Some(home) = env::var_os("HOME") {
@@ -1153,19 +1211,21 @@ fn cmd_doctor() -> Result<(), String> {
             ("steam shd", ".local/share/Steam/steamapps/shadercache"),
         ] {
             if let Some(sz) = du_size(&h.join(rel)) {
-                println!("{:<11}:: {}", lbl, sz);
+                outln!("{:<11}:: {}", lbl, sz);
             }
         }
-        println!("Broken ln  :: /etc={} ~/.config={}", count_broken_symlinks(Path::new("/etc")), count_broken_symlinks(&h.join(".config")));
+        outln!("Broken ln  :: /etc={} ~/.config={}", count_broken_symlinks(Path::new("/etc")), count_broken_symlinks(&h.join(".config")));
     }
     let mut pacnew = Vec::new();
     collect_pacnew_files(Path::new("/etc"), &mut pacnew);
     let crit = pacnew.iter().filter(|p| is_critical_pacnew(p)).count();
-    println!(".pacnew    :: {} ({} critical)", pacnew.len(), crit);
-    println!("Orphans    :: {}", list_orphans().len());
-    println!(
+    outln!(".pacnew    :: {} ({} critical)", pacnew.len(), crit);
+    outln!("Orphans    :: {}", list_orphans().len());
+    outln!(
         "Limine     :: {}",
-        if Path::new(LIMINE_CONF_PATH).exists() {
+        if !boot_readable {
+            "(run with sudo to inspect /boot)"
+        } else if Path::new(LIMINE_CONF_PATH).exists() {
             "present"
         } else {
             "MISSING"
@@ -1419,6 +1479,7 @@ fn cmd_storage(args: &[String]) -> Result<(), String> {
     let sub = args.first().map(|s| s.as_str()).unwrap_or("status");
     let mut dir = PathBuf::from(kyokai_storage::DEFAULT_STORAGE_DIR);
     let mut port = kyokai_storage::DEFAULT_STORAGE_PORT;
+    let mut positional: Vec<String> = Vec::new();
     let mut i = 1;
     while i < args.len() {
         if args[i] == "--dir"
@@ -1436,18 +1497,33 @@ fn cmd_storage(args: &[String]) -> Result<(), String> {
             i += 2;
             continue;
         }
+        positional.push(args[i].clone());
         i += 1;
     }
     match sub {
         "status" => {
-            kyokai_storage::print_status(&dir, port);
+            out_str(&kyokai_storage::status_text(&dir, port));
             Ok(())
         }
         "path" => {
-            println!("{}", dir.display());
+            outln!("{}", dir.display());
             Ok(())
         }
         "serve" => kyokai_storage::serve(&dir, port),
+        "pack" | "export" => {
+            let out_path = positional.first().map(Path::new);
+            let report = kyokai_storage::pack_storage(&dir, out_path)?;
+            out_str(&report);
+            Ok(())
+        }
+        "unpack" | "import" => {
+            let Some(archive) = positional.first() else {
+                return Err("Usage: kyokai-storage unpack <archive.tar.zst> [--dir <path>]".to_string());
+            };
+            let report = kyokai_storage::unpack_storage(Path::new(archive), &dir)?;
+            out_str(&report);
+            Ok(())
+        }
         "enable" | "start" | "disable" | "stop" => {
             if !is_root() {
                 return Err(format!("Run as root: sudo kyokai-storage {}", sub));
@@ -1477,10 +1553,10 @@ fn cmd_storage(args: &[String]) -> Result<(), String> {
                     kyokai_storage::STORAGE_SERVICE
                 ));
             }
-            kyokai_storage::print_status(&dir, port);
+            out_str(&kyokai_storage::status_text(&dir, port));
             Ok(())
         }
-        _ => Err("Usage: kyokai-storage [status|path|enable|disable|start|stop|serve]".to_string()),
+        _ => Err("Usage: kyokai-storage [status|path|pack|unpack|enable|disable|start|stop|serve]".to_string()),
     }
 }
 
@@ -1612,8 +1688,8 @@ fn main() -> ExitCode {
         Some("storage") => cmd_storage(rest),
         Some("screenshot") => cmd_screenshot(rest),
         _ => {
-            println!("KyokaiLinux control utility 1.1.3");
-            println!("Commands: kyokai-status | kyokai-doctor | kyokai-clean | kyokai-export | kyokai-restore | kyokai-rollback | kyokai-boot-repair | kyokai-news | kyokai-mirrors | kyokai-limine | kyokai-balance | kyokai-nodatacow | kyokai-storage | kyokai-screenshot | kyokai-update | kyokai-fastfetch | kyokai-welcome");
+            outln!("KyokaiLinux control utility 1.1.4");
+            outln!("Commands: kyokai-status | kyokai-doctor | kyokai-clean | kyokai-export | kyokai-restore | kyokai-rollback | kyokai-boot-repair | kyokai-news | kyokai-mirrors | kyokai-limine | kyokai-balance | kyokai-nodatacow | kyokai-storage | kyokai-screenshot | kyokai-update | kyokai-fastfetch | kyokai-welcome");
             Ok(())
         }
     };
@@ -1709,5 +1785,25 @@ mod tests {
         assert_eq!(select_fastfetch_profile(60, 20), "small");
         assert_eq!(select_fastfetch_profile(90, 26), "medium");
         assert_eq!(select_fastfetch_profile(130, 40), "large");
+    }
+
+    #[test]
+    fn storage_categories_and_path_sanitization_work() {
+        assert_eq!(kyokai_storage::file_category(Path::new("photo.JPG"), false), "photos");
+        assert_eq!(kyokai_storage::file_category(Path::new("clip.mp4"), false), "videos");
+        assert_eq!(kyokai_storage::file_category(Path::new("notes.md"), false), "text");
+        assert_eq!(kyokai_storage::file_category(Path::new("track.flac"), false), "audio");
+        assert_eq!(kyokai_storage::file_category(Path::new("report.pdf"), false), "docs");
+        assert_eq!(kyokai_storage::file_category(Path::new("dir"), true), "folders");
+        assert!(kyokai_storage::sanitize_rel_path("../etc/passwd").is_none());
+        assert!(kyokai_storage::sanitize_rel_path("a\\b").is_none());
+        assert_eq!(
+            kyokai_storage::sanitize_rel_path("/photos/trip/1.png"),
+            Some(PathBuf::from("photos/trip/1.png"))
+        );
+        assert!(kyokai_storage::validate_archive_entries("./\n./Photos/\n./Photos/a.png\n").is_ok());
+        assert!(kyokai_storage::validate_archive_entries("/etc/passwd\n").is_err());
+        assert!(kyokai_storage::validate_archive_entries("./Photos/../../evil\n").is_err());
+        assert!(kyokai_storage::validate_archive_entries("./a\\b\n").is_err());
     }
 }
