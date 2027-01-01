@@ -492,6 +492,16 @@ pub fn resolve_desktop_selection(ids: &[String]) -> (Vec<&'static str>, Option<&
         {
             candidate_dms.push(dm);
         }
+        if matches!(
+            d.category,
+            DesktopCategory::DesktopEnvironment | DesktopCategory::X11WindowManager
+        ) {
+            for tool in ["maim", "xclip"] {
+                if !pkgs.contains(&tool) {
+                    pkgs.push(tool);
+                }
+            }
+        }
         if greetd_cmd.is_none() {
             greetd_cmd = match d.id {
                 "hyprland" => Some("Hyprland"),
@@ -719,6 +729,9 @@ pub fn base_packages(
             "xdg-desktop-portal",
             "pavucontrol",
             "libnotify",
+            "grim",
+            "slurp",
+            "wl-clipboard",
             "wqy-microhei",
             "ttf-dejavu",
             "noto-fonts",

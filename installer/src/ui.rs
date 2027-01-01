@@ -1,5 +1,8 @@
 use crate::catalog::{DESKTOPS, find_desktop};
-use crate::i18n::{UiLang, gpu_hint, gpu_vendor_label, strings};
+use crate::i18n::{
+    UiLang, desktop_cat_label, firmware_label, gpu_hint, gpu_vendor_label, network_stack_label,
+    strings, tz_city_label, tz_region_label,
+};
 use crate::mirror::format_speed;
 use crate::model::{GpuVendor, InstallTargetMode, KernelChoice, format_bytes};
 use crate::state::{App, Modal, Screen, TargetOption};
@@ -60,6 +63,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Screen::Snapshots => draw_snapshots(frame, area, app),
         Screen::Network => draw_network(frame, area, app),
         Screen::Gaming => draw_gaming(frame, area, app),
+        Screen::Storage => draw_storage(frame, area, app),
         Screen::Mirror => draw_mirror(frame, area, app),
         Screen::Summary => draw_summary(frame, area, app),
         Screen::Installing => draw_installing(frame, area, app),
@@ -241,7 +245,7 @@ fn draw_gpu_vendor(frame: &mut Frame, area: Rect, app: &App) {
     let items: Vec<ListItem> = GpuVendor::ALL
         .iter()
         .map(|v| {
-            let tag = if *v == suggested_vendor { " (auto)" } else { "" };
+            let tag = if *v == suggested_vendor { s.auto_tag } else { "" };
             ListItem::new(format!(" {}{}", gpu_vendor_label(app.lang, *v), tag))
         })
         .collect();
@@ -290,10 +294,11 @@ fn draw_gpu(frame: &mut Frame, area: Rect, app: &App) {
         .direction(Direction::Vertical)
         .constraints([Constraint::Min(2), Constraint::Length(3)])
         .split(body);
+    let s = strings(app.lang);
     let items: Vec<ListItem> = choices
         .iter()
         .map(|g| {
-            let tag = if *g == suggested { " (auto)" } else { "" };
+            let tag = if *g == suggested { s.auto_tag } else { "" };
             ListItem::new(format!(" {}{}", g.label(), tag))
         })
         .collect();
@@ -337,7 +342,7 @@ fn draw_env(frame: &mut Frame, area: Rect, app: &App) {
                 " {} {:<16} {:<8} ~{} MiB",
                 mark,
                 d.name,
-                d.category.label(),
+                desktop_cat_label(app.lang, d.category),
                 d.approx_mb
             ))
         })
@@ -377,7 +382,10 @@ fn draw_timezone_region(frame: &mut Frame, area: Rect, app: &App) {
     let regions = app.timezone_regions();
     let rect = centered_box(area, 40, (regions.len() as u16).clamp(7, 15) + 4);
     let body = draw_shell(frame, rect, app.screen.title(app.lang));
-    let items: Vec<ListItem> = regions.iter().map(|r| ListItem::new(format!(" {}", r))).collect();
+    let items: Vec<ListItem> = regions
+        .iter()
+        .map(|r| ListItem::new(format!(" {}", tz_region_label(app.lang, r))))
+        .collect();
     let mut state = ListState::default();
     if !items.is_empty() {
         state.select(Some(app.tz_region_cursor.min(items.len() - 1)));
@@ -393,10 +401,17 @@ fn draw_timezone_region(frame: &mut Frame, area: Rect, app: &App) {
 
 fn draw_timezone_city(frame: &mut Frame, area: Rect, app: &App) {
     let cities = app.timezone_cities(&app.selected_tz_region);
-    let title = format!("{} — {}", app.screen.title(app.lang), app.selected_tz_region);
+    let title = format!(
+        "{} — {}",
+        app.screen.title(app.lang),
+        tz_region_label(app.lang, &app.selected_tz_region)
+    );
     let rect = centered_box(area, 46, 18);
     let body = draw_shell(frame, rect, &title);
-    let items: Vec<ListItem> = cities.iter().map(|c| ListItem::new(format!(" {}", c))).collect();
+    let items: Vec<ListItem> = cities
+        .iter()
+        .map(|c| ListItem::new(format!(" {}", tz_city_label(app.lang, c))))
+        .collect();
     let mut state = ListState::default();
     if !items.is_empty() {
         state.select(Some(app.tz_city_cursor.min(items.len() - 1)));
@@ -456,6 +471,11 @@ fn draw_gaming(frame: &mut Frame, area: Rect, app: &App) {
     draw_two_choice(frame, area, app.screen.title(app.lang), s.gaming_off, s.gaming_on, app.gaming_cursor, 48);
 }
 
+fn draw_storage(frame: &mut Frame, area: Rect, app: &App) {
+    let s = strings(app.lang);
+    draw_two_choice(frame, area, app.screen.title(app.lang), s.storage_off, s.storage_on, app.storage_cursor, 58);
+}
+
 fn short_mirror_host(url: &str) -> String {
     let no_proto = url
         .strip_prefix("https://")
@@ -468,7 +488,7 @@ fn draw_mirror(frame: &mut Frame, area: Rect, app: &App) {
     let s = strings(app.lang);
     let mut items = vec![ListItem::new(format!(" {}", s.mirror_auto))];
     if app.mirror_probing {
-        items.push(ListItem::new(" Probing mirrors..."));
+        items.push(ListItem::new(format!(" {}", s.probing_mirrors)));
     }
     for m in &app.mirror_options {
         items.push(ListItem::new(format!(
@@ -490,7 +510,8 @@ fn draw_mirror(frame: &mut Frame, area: Rect, app: &App) {
     );
 }
 
-fn disk_summary_value(target: Option<&InstallTargetMode>) -> String {
+fn disk_summary_value(lang: UiLang, target: Option<&InstallTargetMode>) -> String {
+    let s = strings(lang);
     match target {
         Some(InstallTargetMode::UseFreeSpace {
             disk_path,
@@ -499,15 +520,15 @@ fn disk_summary_value(target: Option<&InstallTargetMode>) -> String {
             ..
         }) => {
             if windows_esp.is_some() {
-                format!("{} ({}, alongside Windows)", disk_path, format_bytes(*size_bytes))
+                format!("{} ({}, {})", disk_path, format_bytes(*size_bytes), s.disk_sum_alongside)
             } else {
-                format!("{} ({} free)", disk_path, format_bytes(*size_bytes))
+                format!("{} ({} {})", disk_path, format_bytes(*size_bytes), s.disk_sum_free)
             }
         }
         Some(InstallTargetMode::WipeEntireDisk {
             disk_path,
             size_bytes,
-        }) => format!("{} (erase {})", disk_path, format_bytes(*size_bytes)),
+        }) => format!("{} ({} {})", disk_path, s.disk_sum_erase, format_bytes(*size_bytes)),
         Some(InstallTargetMode::CustomPartitioned { root_partition, .. }) => root_partition.clone(),
         None => "-".to_string(),
     }
@@ -530,8 +551,8 @@ fn draw_summary(frame: &mut Frame, area: Rect, app: &App) {
         _ => s.mirror_auto.to_string(),
     };
     let rows = vec![
-        (s.lbl_disk, disk_summary_value(app.config.target.as_ref())),
-        (s.lbl_boot, format!("Limine ({})", app.config.firmware.label())),
+        (s.lbl_disk, disk_summary_value(app.lang, app.config.target.as_ref())),
+        (s.lbl_boot, format!("Limine ({})", firmware_label(app.lang, app.config.firmware))),
         (s.lbl_fs, "Btrfs (zstd:3)".to_string()),
         (s.lbl_kernel, app.config.kernel.label().to_string()),
         (
@@ -557,10 +578,18 @@ fn draw_summary(frame: &mut Frame, area: Rect, app: &App) {
                 s.off.to_string()
             },
         ),
-        (s.lbl_net, app.config.network_stack.label().to_string()),
+        (s.lbl_net, network_stack_label(app.lang, app.config.network_stack).to_string()),
         (
             s.lbl_gaming,
             if app.config.gaming_preset {
+                s.on.to_string()
+            } else {
+                s.off.to_string()
+            },
+        ),
+        (
+            s.lbl_storage,
+            if app.config.enable_storage {
                 s.on.to_string()
             } else {
                 s.off.to_string()
@@ -649,8 +678,8 @@ fn draw_done(frame: &mut Frame, area: Rect, app: &App) {
             parts[0],
         );
         let btns = vec![
-            ListItem::new(if app.dry_run { " Exit" } else { " Reboot" }),
-            ListItem::new(" Shell"),
+            ListItem::new(format!(" {}", if app.dry_run { s.btn_exit } else { s.btn_reboot })),
+            ListItem::new(format!(" {}", s.btn_shell)),
         ];
         let mut state = ListState::default();
         state.select(Some(app.done_cursor.min(1)));

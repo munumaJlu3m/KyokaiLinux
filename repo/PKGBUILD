@@ -1,5 +1,5 @@
 pkgname=kyokai-core
-pkgver=1.1.2
+pkgver=1.1.3
 pkgrel=1
 pkgdesc="KyokaiLinux control utilities, hooks, firewall, tuning, and maintenance timers"
 arch=('x86_64')
@@ -32,7 +32,7 @@ build() {
 package() {
     local root="$startdir/.."
     install -Dm755 "$srcdir/target/release/kyokai-ctl" "$pkgdir/usr/local/bin/kyokai-ctl"
-    for cmd in kyokai-update kyokai-status kyokai-doctor kyokai-clean kyokai-export kyokai-restore kyokai-rollback kyokai-mirrors kyokai-limine kyokai-boot-repair kyokai-news kyokai-balance kyokai-nodatacow kyokai-welcome kyokai-fastfetch; do
+    for cmd in kyokai-update kyokai-status kyokai-doctor kyokai-clean kyokai-export kyokai-restore kyokai-rollback kyokai-mirrors kyokai-limine kyokai-boot-repair kyokai-news kyokai-balance kyokai-nodatacow kyokai-welcome kyokai-fastfetch kyokai-storage kyokai-screenshot; do
         ln -sf /usr/local/bin/kyokai-ctl "$pkgdir/usr/local/bin/$cmd"
     done
     install -Dm644 "$root/system/os-release" "$pkgdir/usr/share/kyokai/os-release"

@@ -1,3 +1,6 @@
+#[path = "../storage.rs"]
+mod kyokai_storage;
+
 use kyokai_installer::{
     BootMeta, DEFAULT_MIRRORS, KYOKAI_ALIASES, KernelBootEntry, MAX_LIMINE_SNAPSHOTS,
     SnapshotRef, format_speed, is_root, parse_curl_speed, render_limine_conf, scan_boot_kernels,
@@ -166,6 +169,8 @@ fn cmd_welcome(once: bool) -> Result<(), String> {
     println!("    kyokai-limine              scan kernels + 1-2 snapshots");
     println!("    kyokai-balance             smart balance (only <20% free)");
     println!("    kyokai-nodatacow <dir>     disable CoW for VMs/DBs/torrents");
+    println!("    kyokai-storage             local Wi-Fi file storage status");
+    println!("    kyokai-screenshot [region] capture screen to clipboard");
     println!("    kyokai-update              update configs from GitHub");
     println!();
     if once {
@@ -1045,7 +1050,7 @@ fn check_keyring_age_days() -> Option<u64> {
 }
 
 fn cmd_doctor() -> Result<(), String> {
-    println!("KyokaiLinux doctor (1.1.2)");
+    println!("KyokaiLinux doctor (1.1.3)");
     println!("──────────────────────────");
     let kernels = scan_boot_kernels(Path::new("/boot"));
     println!(
@@ -1410,6 +1415,155 @@ fn cmd_update() -> Result<(), String> {
     Ok(())
 }
 
+fn cmd_storage(args: &[String]) -> Result<(), String> {
+    let sub = args.first().map(|s| s.as_str()).unwrap_or("status");
+    let mut dir = PathBuf::from(kyokai_storage::DEFAULT_STORAGE_DIR);
+    let mut port = kyokai_storage::DEFAULT_STORAGE_PORT;
+    let mut i = 1;
+    while i < args.len() {
+        if args[i] == "--dir"
+            && let Some(v) = args.get(i + 1)
+        {
+            dir = PathBuf::from(v);
+            i += 2;
+            continue;
+        }
+        if args[i] == "--port"
+            && let Some(v) = args.get(i + 1)
+            && let Ok(p) = v.parse::<u16>()
+        {
+            port = p;
+            i += 2;
+            continue;
+        }
+        i += 1;
+    }
+    match sub {
+        "status" => {
+            kyokai_storage::print_status(&dir, port);
+            Ok(())
+        }
+        "path" => {
+            println!("{}", dir.display());
+            Ok(())
+        }
+        "serve" => kyokai_storage::serve(&dir, port),
+        "enable" | "start" | "disable" | "stop" => {
+            if !is_root() {
+                return Err(format!("Run as root: sudo kyokai-storage {}", sub));
+            }
+            if sub == "enable" || sub == "start" {
+                fs::create_dir_all(&dir)
+                    .map_err(|e| format!("Failed to create {}: {}", dir.display(), e))?;
+                kyokai_storage::update_nftables_rule(true);
+            } else if sub == "disable" {
+                kyokai_storage::update_nftables_rule(false);
+            }
+            let action = match sub {
+                "enable" => vec!["enable", "--now", kyokai_storage::STORAGE_SERVICE],
+                "disable" => vec!["disable", "--now", kyokai_storage::STORAGE_SERVICE],
+                "start" => vec!["start", kyokai_storage::STORAGE_SERVICE],
+                _ => vec!["stop", kyokai_storage::STORAGE_SERVICE],
+            };
+            let ok = Command::new("systemctl")
+                .args(&action)
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            if !ok {
+                return Err(format!(
+                    "systemctl {} failed (is {} installed?)",
+                    action.join(" "),
+                    kyokai_storage::STORAGE_SERVICE
+                ));
+            }
+            kyokai_storage::print_status(&dir, port);
+            Ok(())
+        }
+        _ => Err("Usage: kyokai-storage [status|path|enable|disable|start|stop|serve]".to_string()),
+    }
+}
+
+fn cmd_screenshot(args: &[String]) -> Result<(), String> {
+    let region = args.iter().any(|a| a == "region" || a == "--region" || a == "-s");
+    let png = if env::var_os("WAYLAND_DISPLAY").is_some() {
+        let out = if region {
+            let slurp = Command::new("slurp")
+                .output()
+                .map_err(|e| format!("Failed to run slurp: {}", e))?;
+            if !slurp.status.success() {
+                return Ok(());
+            }
+            let geom = String::from_utf8_lossy(&slurp.stdout).trim().to_string();
+            if geom.is_empty() {
+                return Ok(());
+            }
+            Command::new("grim")
+                .args(["-g", &geom, "-"])
+                .output()
+                .map_err(|e| format!("Failed to run grim: {}", e))?
+        } else {
+            Command::new("grim")
+                .arg("-")
+                .output()
+                .map_err(|e| format!("Failed to run grim: {}", e))?
+        };
+        if !out.status.success() {
+            return Err("grim failed".to_string());
+        }
+        let mut child = Command::new("wl-copy")
+            .args(["--type", "image/png"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Failed to run wl-copy: {}", e))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(&out.stdout)
+                .map_err(|e| format!("Failed to write clipboard: {}", e))?;
+        }
+        let ok = child.wait().map(|s| s.success()).unwrap_or(false);
+        if !ok {
+            return Err("wl-copy failed".to_string());
+        }
+        out.stdout.len()
+    } else if env::var_os("DISPLAY").is_some() {
+        let mut margs = Vec::new();
+        if region {
+            margs.push("-s");
+        }
+        let out = Command::new("maim")
+            .args(&margs)
+            .output()
+            .map_err(|e| format!("Failed to run maim: {}", e))?;
+        if !out.status.success() {
+            return Ok(());
+        }
+        let mut child = Command::new("xclip")
+            .args(["-selection", "clipboard", "-t", "image/png"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Failed to run xclip: {}", e))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(&out.stdout)
+                .map_err(|e| format!("Failed to write clipboard: {}", e))?;
+        }
+        let ok = child.wait().map(|s| s.success()).unwrap_or(false);
+        if !ok {
+            return Err("xclip failed".to_string());
+        }
+        out.stdout.len()
+    } else {
+        return Err("No active Wayland or X11 display".to_string());
+    };
+    if png > 0 {
+        let _ = Command::new("notify-send")
+            .args(["-t", "2000", "KyokaiLinux", "Screenshot copied to clipboard"])
+            .output();
+    }
+    Ok(())
+}
+
 fn resolve_command<'a>(prog: &str, args: &'a [String]) -> (Option<&'a str>, &'a [String]) {
     let base = Path::new(prog)
         .file_name()
@@ -1455,9 +1609,11 @@ fn main() -> ExitCode {
         Some("welcome") => cmd_welcome(rest.iter().any(|a| a == "--once")),
         Some("welcome-desktop") => cmd_welcome_desktop(),
         Some("fastfetch") => cmd_fastfetch(rest),
+        Some("storage") => cmd_storage(rest),
+        Some("screenshot") => cmd_screenshot(rest),
         _ => {
-            println!("KyokaiLinux control utility 1.1.2");
-            println!("Commands: kyokai-status | kyokai-doctor | kyokai-clean | kyokai-export | kyokai-restore | kyokai-rollback | kyokai-boot-repair | kyokai-news | kyokai-mirrors | kyokai-limine | kyokai-balance | kyokai-nodatacow | kyokai-update | kyokai-fastfetch | kyokai-welcome");
+            println!("KyokaiLinux control utility 1.1.3");
+            println!("Commands: kyokai-status | kyokai-doctor | kyokai-clean | kyokai-export | kyokai-restore | kyokai-rollback | kyokai-boot-repair | kyokai-news | kyokai-mirrors | kyokai-limine | kyokai-balance | kyokai-nodatacow | kyokai-storage | kyokai-screenshot | kyokai-update | kyokai-fastfetch | kyokai-welcome");
             Ok(())
         }
     };

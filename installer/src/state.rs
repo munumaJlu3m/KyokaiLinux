@@ -27,6 +27,7 @@ pub enum Screen {
     Snapshots,
     Network,
     Gaming,
+    Storage,
     Mirror,
     Summary,
     Installing,
@@ -52,6 +53,7 @@ impl Screen {
             Self::Snapshots => s.step_snapshots,
             Self::Network => s.step_network,
             Self::Gaming => s.step_gaming,
+            Self::Storage => s.step_storage,
             Self::Mirror => s.step_mirror,
             Self::Summary => s.step_summary,
             Self::Installing => s.step_installing,
@@ -121,6 +123,7 @@ pub struct App {
     pub snap_cursor: usize,
     pub net_cursor: usize,
     pub gaming_cursor: usize,
+    pub storage_cursor: usize,
     pub mirror_options: Vec<RankedMirror>,
     pub mirror_cursor: usize,
     pub mirrors_probed: bool,
@@ -195,6 +198,7 @@ impl App {
             snap_cursor: 0,
             net_cursor: 0,
             gaming_cursor: 0,
+            storage_cursor: 0,
             mirror_options: Vec::new(),
             mirror_cursor: 0,
             mirrors_probed: false,
@@ -302,8 +306,9 @@ impl App {
     }
 
     pub fn apply_current_target(&mut self) -> Result<(), String> {
+        let s = strings(self.lang);
         let Some(opt) = self.target_options.get(self.target_cursor).cloned() else {
-            return Err("No selectable disk found".to_string());
+            return Err(s.err_no_disk.to_string());
         };
         match opt {
             TargetOption::LaunchCfdisk { disk } => {
@@ -325,7 +330,7 @@ impl App {
             }
             other => {
                 let target = option_to_target(&other)
-                    .ok_or_else(|| "Selected option cannot be used directly".to_string())?;
+                    .ok_or_else(|| s.err_target_invalid.to_string())?;
                 validate_target(&target)?;
                 self.config.target = Some(target);
                 self.screen = Screen::Kernel;
@@ -355,6 +360,7 @@ impl App {
             Screen::Snapshots => self.snap_cursor = self.snap_cursor.saturating_sub(1),
             Screen::Network => self.net_cursor = self.net_cursor.saturating_sub(1),
             Screen::Gaming => self.gaming_cursor = self.gaming_cursor.saturating_sub(1),
+            Screen::Storage => self.storage_cursor = self.storage_cursor.saturating_sub(1),
             Screen::Mirror => self.mirror_cursor = self.mirror_cursor.saturating_sub(1),
             Screen::Summary => self.summary_cursor = self.summary_cursor.saturating_sub(1),
             Screen::Done => self.done_cursor = self.done_cursor.saturating_sub(1),
@@ -427,6 +433,11 @@ impl App {
                     self.gaming_cursor += 1;
                 }
             }
+            Screen::Storage => {
+                if self.storage_cursor < 1 {
+                    self.storage_cursor += 1;
+                }
+            }
             Screen::Mirror => {
                 let total = self.mirror_options.len() + 1;
                 if self.mirror_cursor + 1 < total {
@@ -480,7 +491,8 @@ impl App {
             }
             Screen::Network => self.screen = Screen::Snapshots,
             Screen::Gaming => self.screen = Screen::Network,
-            Screen::Mirror => self.screen = Screen::Gaming,
+            Screen::Storage => self.screen = Screen::Gaming,
+            Screen::Mirror => self.screen = Screen::Storage,
             Screen::Summary => self.screen = Screen::Mirror,
             Screen::Installing => self.modal = Some(Modal::ConfirmCancelInstall),
             Screen::Done => self.should_quit = true,
@@ -547,9 +559,7 @@ impl App {
                     || h.ends_with('-')
                     || !h.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
                 {
-                    self.modal = Some(Modal::ErrorBanner(
-                        "Use ASCII letters, digits, or inner hyphens.".to_string(),
-                    ));
+                    self.modal = Some(Modal::ErrorBanner(strings(self.lang).err_hostname.to_string()));
                 } else {
                     self.config.hostname = h;
                     self.screen = Screen::Username;
@@ -568,9 +578,7 @@ impl App {
                         .chars()
                         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
                 {
-                    self.modal = Some(Modal::ErrorBanner(
-                        "Use a non-reserved lowercase name starting with a letter/digit.".to_string(),
-                    ));
+                    self.modal = Some(Modal::ErrorBanner(strings(self.lang).err_username.to_string()));
                 } else {
                     self.config.username = u;
                     self.screen = Screen::Password;
@@ -578,9 +586,7 @@ impl App {
             }
             Screen::Password => {
                 if self.config.password.chars().count() < 4 {
-                    self.modal = Some(Modal::ErrorBanner(
-                        "Password must be at least 4 characters.".to_string(),
-                    ));
+                    self.modal = Some(Modal::ErrorBanner(strings(self.lang).err_password.to_string()));
                 } else {
                     self.screen = Screen::TimezoneRegion;
                 }
@@ -620,6 +626,10 @@ impl App {
             }
             Screen::Gaming => {
                 self.config.gaming_preset = self.gaming_cursor == 1;
+                self.screen = Screen::Storage;
+            }
+            Screen::Storage => {
+                self.config.enable_storage = self.storage_cursor == 1;
                 self.ensure_mirrors_probed();
                 self.mirror_cursor = 0;
                 self.screen = Screen::Mirror;

@@ -533,7 +533,20 @@ pub fn run_install(
         if !ranked_mirrorlist.is_empty() {
             write_target("/etc/pacman.d/mirrorlist", &ranked_mirrorlist)?;
         }
-        write_target("/etc/nftables.conf", TPL_NFTABLES_CONF)?;
+        let nft_conf = if config.enable_storage {
+            let mut out = String::new();
+            for line in TPL_NFTABLES_CONF.lines() {
+                out.push_str(line);
+                out.push('\n');
+                if line.contains("udp dport 546 accept") {
+                    out.push_str("        ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } tcp dport 8090 accept\n");
+                }
+            }
+            out
+        } else {
+            TPL_NFTABLES_CONF.to_string()
+        };
+        write_target("/etc/nftables.conf", &nft_conf)?;
         write_target("/etc/default/earlyoom", TPL_EARLYOOM_CONF)?;
         write_target("/etc/systemd/system.conf.d/00-kyokai.conf", TPL_SYSTEM_CONF)?;
         write_target("/etc/systemd/coredump.conf.d/00-kyokai.conf", TPL_COREDUMP_CONF)?;
@@ -622,6 +635,43 @@ pub fn run_install(
         write_target("/etc/pacman.d/hooks/90-kyokai-limine.hook", TPL_LIMINE_HOOK)?;
         write_target("/etc/pacman.d/hooks/95-kyokai-paccache.hook", TPL_PACCACHE_HOOK)?;
         write_target("/etc/pacman.d/hooks/96-kyokai-os-release.hook", TPL_OS_RELEASE_HOOK)?;
+        if config.desktop_ids.iter().any(|id| id == "labwc") {
+            write_target(
+                "/etc/skel/.config/labwc/rc.xml",
+                "<?xml version=\"1.0\"?>\n<labwc_config>\n  <keyboard>\n    <default/>\n    <keybind key=\"Print\">\n      <action name=\"Execute\" command=\"/usr/local/bin/kyokai-screenshot full\"/>\n    </keybind>\n    <keybind key=\"S-Print\">\n      <action name=\"Execute\" command=\"/usr/local/bin/kyokai-screenshot region\"/>\n    </keybind>\n    <keybind key=\"W-Return\">\n      <action name=\"Execute\" command=\"foot\"/>\n    </keybind>\n    <keybind key=\"A-Tab\">\n      <action name=\"NextWindow\"/>\n    </keybind>\n    <keybind key=\"A-F4\">\n      <action name=\"Close\"/>\n    </keybind>\n  </keyboard>\n</labwc_config>\n",
+            )?;
+            write_target(
+                "/etc/skel/.config/labwc/autostart",
+                "waybar >/dev/null 2>&1 &\n",
+            )?;
+        }
+        if config.desktop_ids.iter().any(|id| id == "sway") {
+            write_target(
+                "/etc/sway/config.d/90-kyokai-screenshot.conf",
+                "bindsym Print exec /usr/local/bin/kyokai-screenshot full\nbindsym Shift+Print exec /usr/local/bin/kyokai-screenshot region\n",
+            )?;
+        }
+        if config.desktop_ids.iter().any(|id| id == "hyprland") {
+            write_target(
+                "/etc/skel/.config/hypr/kyokai-screenshot.conf",
+                "bind = , Print, exec, /usr/local/bin/kyokai-screenshot full\nbind = SHIFT, Print, exec, /usr/local/bin/kyokai-screenshot region\n",
+            )?;
+        }
+        if config.desktop_ids.iter().any(|id| id == "i3") {
+            write_target(
+                "/etc/skel/.config/i3/kyokai-screenshot.conf",
+                "bindsym Print exec --no-startup-id /usr/local/bin/kyokai-screenshot full\nbindsym Shift+Print exec --no-startup-id /usr/local/bin/kyokai-screenshot region\n",
+            )?;
+        }
+        if config.enable_storage {
+            write_target(
+                "/etc/systemd/system/kyokai-storage.service",
+                &format!(
+                    "[Unit]\nDescription=KyokaiLinux local Wi-Fi storage\nAfter=network-online.target\n\n[Service]\nType=simple\nUser={user}\nExecStart=/usr/local/bin/kyokai-storage serve --dir /srv/kyokai-storage --port 8090\nRestart=on-failure\nNoNewPrivileges=yes\nPrivateTmp=yes\nProtectSystem=strict\nReadWritePaths=/srv/kyokai-storage\n\n[Install]\nWantedBy=multi-user.target\n",
+                    user = config.username.trim()
+                ),
+            )?;
+        }
         write_target("/etc/systemd/system/kyokai-btrfs-scrub.service", TPL_SCRUB_SVC)?;
         write_target("/etc/systemd/system/kyokai-btrfs-scrub.timer", TPL_SCRUB_TMR)?;
         write_target("/etc/systemd/system/kyokai-btrfs-balance.service", TPL_BAL_SVC)?;
@@ -741,6 +791,12 @@ systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.se
         if config.enable_snapper {
             chroot_script.push_str("systemctl enable snapper-cleanup.timer\n");
         }
+        if config.enable_storage {
+            chroot_script.push_str(&format!(
+                "mkdir -p /srv/kyokai-storage\nchown -R {u}:{u} /srv/kyokai-storage\nln -sfn /srv/kyokai-storage /home/{u}/Storage\nchown -h {u}:{u} /home/{u}/Storage\nsystemctl enable kyokai-storage.service\n",
+                u = config.username.trim()
+            ));
+        }
         if let Some(dm) = chosen_dm {
             chroot_script.push_str(&dm_enable_script(dm));
         }
@@ -782,7 +838,7 @@ systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.se
     check_cancel(&cancel)?;
     progress(0.96, "Finalizing and unmounting cleanly".to_string());
     if !dry_run {
-        let _ = Command::new("sync").status();
+        let _ = Command::new("sync").output();
         let mut unmount_only = rollback.actions().to_vec();
         unmount_only.reverse();
         let mut umount_errs = Vec::new();
@@ -790,8 +846,8 @@ systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.se
             if let crate::model::RollbackAction::Unmount { mountpoint } = act {
                 let ok = Command::new("umount")
                     .args(["-R", &mountpoint.to_string_lossy()])
-                    .status()
-                    .map(|s| s.success())
+                    .output()
+                    .map(|o| o.status.success())
                     .unwrap_or(false);
                 if !ok {
                     umount_errs.push(mountpoint.display().to_string());
@@ -852,7 +908,7 @@ fn install_limine(
                 loader_path,
                 "--unicode",
             ])
-            .status();
+            .output();
     } else {
         let boot_limine = Path::new(MOUNT_ROOT).join("boot/limine");
         fs::create_dir_all(&boot_limine)

@@ -13,8 +13,8 @@ pub fn launch_cfdisk(disk_path: &str) -> Result<(), String> {
     let _ = execute!(io::stdout(), EnterAlternateScreen);
     match status {
         Ok(s) if s.success() => {
-            let _ = Command::new("partprobe").arg(disk_path).status();
-            let _ = Command::new("udevadm").arg("settle").status();
+            let _ = Command::new("partprobe").arg(disk_path).output();
+            let _ = Command::new("udevadm").arg("settle").output();
             Ok(())
         }
         Ok(s) => Err(format!("cfdisk exited with status {}", s)),

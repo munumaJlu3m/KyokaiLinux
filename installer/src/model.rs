@@ -314,6 +314,8 @@ pub struct InstallConfig {
     pub install_lts_backup: bool,
     pub network_stack: NetworkStack,
     pub gaming_preset: bool,
+    #[serde(default)]
+    pub enable_storage: bool,
     pub limine_timeout: u32,
     pub selected_mirror_url: Option<String>,
     pub selected_mirror_speed_bps: Option<u64>,
@@ -337,6 +339,7 @@ impl Default for InstallConfig {
             install_lts_backup: false,
             network_stack: NetworkStack::NetworkManager,
             gaming_preset: false,
+            enable_storage: false,
             limine_timeout: 2,
             selected_mirror_url: None,
             selected_mirror_speed_bps: None,

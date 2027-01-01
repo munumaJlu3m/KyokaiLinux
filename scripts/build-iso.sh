@@ -45,7 +45,7 @@ echo "Copying KyokaiLinux live configuration and binaries..."
 cp -a "$REPO_ROOT/archiso/airootfs/." "$WORK_DIR/airootfs/"
 cp "$REPO_ROOT/installer/target/release/kyokai-installer" "$WORK_DIR/airootfs/usr/local/bin/kyokai-installer"
 cp "$REPO_ROOT/installer/target/release/kyokai-ctl" "$WORK_DIR/airootfs/usr/local/bin/kyokai-ctl"
-for cmd in kyokai-update kyokai-status kyokai-doctor kyokai-clean kyokai-export kyokai-restore kyokai-rollback kyokai-mirrors kyokai-limine kyokai-boot-repair kyokai-news kyokai-balance kyokai-nodatacow kyokai-welcome kyokai-fastfetch; do
+for cmd in kyokai-update kyokai-status kyokai-doctor kyokai-clean kyokai-export kyokai-restore kyokai-rollback kyokai-mirrors kyokai-limine kyokai-boot-repair kyokai-news kyokai-balance kyokai-nodatacow kyokai-welcome kyokai-fastfetch kyokai-storage kyokai-screenshot; do
     ln -sf /usr/local/bin/kyokai-ctl "$WORK_DIR/airootfs/usr/local/bin/$cmd"
 done
 chmod 755 "$WORK_DIR/airootfs/usr/local/bin/kyokai-installer" "$WORK_DIR/airootfs/usr/local/bin/kyokai-ctl"
@@ -104,7 +104,7 @@ xorriso -as mkisofs \
     "$WORK_DIR/iso" -o "$ISO_FILE"
 
 limine bios-install "$ISO_FILE"
-sha256sum "$ISO_FILE" > "${ISO_FILE}.sha256"
+(cd "$(dirname "$ISO_FILE")" && sha256sum "$(basename "$ISO_FILE")") > "${ISO_FILE}.sha256"
 
 echo "Built ISO: $ISO_FILE"
 du -h "$ISO_FILE"

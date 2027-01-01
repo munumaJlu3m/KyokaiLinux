@@ -295,7 +295,7 @@ pub fn compute_free_regions(
     } else {
         disk_size
     };
-    if pt_type == "gpt" && end_bound == disk_size && disk_size > 2 * ALIGN_BYTES {
+    if (pt_type == "gpt" || pt_type == "none") && end_bound == disk_size && disk_size > 2 * ALIGN_BYTES {
         end_bound = disk_size.saturating_sub(ALIGN_BYTES);
     }
     if pt_type == "none" || spans.is_empty() {
@@ -438,14 +438,14 @@ fn check_esp_for_windows_efi(esp: &PartitionInfo) -> bool {
     let mounted = Command::new("mount")
         .args(["-o", "ro,nosuid,nodev,noexec", &esp.path])
         .arg(tmp)
-        .status()
-        .map(|s| s.success())
+        .output()
+        .map(|o| o.status.success())
         .unwrap_or(false);
     let mut found = false;
     if mounted {
         found = tmp.join("EFI/Microsoft/Boot/bootmgfw.efi").exists()
             || tmp.join("efi/microsoft/boot/bootmgfw.efi").exists();
-        let _ = Command::new("umount").arg(tmp).status();
+        let _ = Command::new("umount").arg(tmp).output();
     }
     let _ = fs::remove_dir(tmp);
     found

@@ -40,6 +40,15 @@ fn detects_unallocated_gaps_accurately() {
     );
     assert_eq!(gaps.len(), 1);
     assert!(gaps[0].size_bytes > 249 * gib);
+    let raw_32g = 32 * gib;
+    let raw_gaps = compute_free_regions("/dev/vda", raw_32g, "none", 512, &[], 0, raw_32g);
+    assert_eq!(raw_gaps.len(), 1);
+    assert!(raw_gaps[0].end_bytes <= raw_32g - 1024 * 1024);
+    let sgdisk_out = "Disk /dev/vda: 67108864 sectors, 32.0 GiB\nFirst usable sector is 34, last usable sector is 67108830\n";
+    assert_eq!(crate::disk::parse_sgdisk_last_usable(sgdisk_out), Some(67_108_830));
+    assert_ne!(crate::i18n::tz_region_label(UiLang::Ru, "Europe"), "Europe");
+    let msc = crate::i18n::tz_city_label(UiLang::Ru, "Moscow");
+    assert!(msc.contains("Moscow") && msc != "Moscow");
 }
 
 #[test]
@@ -445,6 +454,7 @@ fn tui_renders_every_wizard_screen_centered_without_bottom_hints() {
         crate::state::Screen::Snapshots,
         crate::state::Screen::Network,
         crate::state::Screen::Gaming,
+        crate::state::Screen::Storage,
         crate::state::Screen::Mirror,
         crate::state::Screen::Summary,
         crate::state::Screen::Installing,

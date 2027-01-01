@@ -6,7 +6,7 @@ use crate::probe::{get_fs_uuid, get_partuuid, parse_partition_number};
 pub use kyokai_installer::BTRFS_OPTS;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const MOUNT_ROOT: &str = "/mnt/kyokai-target";
@@ -81,7 +81,7 @@ impl RollbackStack {
         let mut remaining = std::mem::take(&mut self.actions);
         remaining.reverse();
         if !dry_run && !remaining.is_empty() {
-            let _ = Command::new("sync").status();
+            let _ = run_quiet("sync", &[]);
         }
         for action in remaining {
             match execute_rollback_action(&action, dry_run, log) {
@@ -114,20 +114,11 @@ fn execute_rollback_action(
             if !mountpoint.exists() {
                 return Ok(());
             }
-            let status = Command::new("umount")
-                .args(["-R", &mountpoint.to_string_lossy()])
-                .status();
-            match status {
-                Ok(s) if s.success() => Ok(()),
-                _ => {
-                    let lazy = Command::new("umount")
-                        .args(["-l", &mountpoint.to_string_lossy()])
-                        .status();
-                    match lazy {
-                        Ok(s) if s.success() => Ok(()),
-                        _ => Err(format!("Could not unmount {}", mountpoint.display())),
-                    }
-                }
+            let mp = mountpoint.to_string_lossy();
+            if run_quiet("umount", &["-R", &mp]) || run_quiet("umount", &["-l", &mp]) {
+                Ok(())
+            } else {
+                Err(format!("Could not unmount {}", mountpoint.display()))
             }
         }
         RollbackAction::RestorePartitionTable {
@@ -145,30 +136,31 @@ fn execute_rollback_action(
                 return Ok(());
             }
             if pt_type == "none" {
-                let _ = Command::new("wipefs").args(["-a", disk_path]).status();
-                let _ = Command::new("sgdisk").args(["--zap-all", disk_path]).status();
-                let _ = Command::new("partprobe").arg(disk_path).status();
-                let _ = Command::new("udevadm").arg("settle").status();
+                let _ = run_quiet("wipefs", &["-a", disk_path]);
+                let _ = run_quiet("sgdisk", &["--zap-all", disk_path]);
+                let _ = run_quiet("partprobe", &[disk_path]);
+                let _ = run_quiet("udevadm", &["settle"]);
                 return Ok(());
             }
             if !backup_path.exists() {
                 return Err(format!("Backup file missing: {}", backup_path.display()));
             }
             let ok = if pt_type == "gpt" && backup_path.extension().and_then(|e| e.to_str()) == Some("gpt") {
-                Command::new("sgdisk")
-                    .args([
+                run_quiet(
+                    "sgdisk",
+                    &[
                         &format!("--load-backup={}", backup_path.to_string_lossy()),
                         disk_path,
-                    ])
-                    .status()
-                    .map(|s| s.success())
-                    .unwrap_or(false)
+                    ],
+                )
             } else {
                 let dump = fs::read(backup_path)
                     .map_err(|e| format!("Failed to read dump {}: {}", backup_path.display(), e))?;
                 let mut child = Command::new("sfdisk")
                     .args(["--force", disk_path])
-                    .stdin(std::process::Stdio::piped())
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
                     .spawn()
                     .map_err(|e| format!("Failed to spawn sfdisk: {}", e))?;
                 if let Some(mut stdin) = child.stdin.take() {
@@ -179,8 +171,8 @@ fn execute_rollback_action(
                 }
                 child.wait().map(|s| s.success()).unwrap_or(false)
             };
-            let _ = Command::new("partprobe").arg(disk_path).status();
-            let _ = Command::new("udevadm").arg("settle").status();
+            let _ = run_quiet("partprobe", &[disk_path]);
+            let _ = run_quiet("udevadm", &["settle"]);
             if ok {
                 Ok(())
             } else {
@@ -278,14 +270,13 @@ pub fn backup_partition_table(
     fs::create_dir_all(ROLLBACK_DIR)
         .map_err(|e| format!("Cannot create rollback dir: {}", e))?;
     if pt_type == "gpt" {
-        let status = Command::new("sgdisk")
-            .args([
+        if !run_quiet(
+            "sgdisk",
+            &[
                 &format!("--backup={}", backup_path.to_string_lossy()),
                 disk_path,
-            ])
-            .status()
-            .map_err(|e| format!("sgdisk backup failed to start: {}", e))?;
-        if !status.success() {
+            ],
+        ) {
             return Err(format!("sgdisk backup failed on {}", disk_path));
         }
     } else if pt_type != "none" {
@@ -348,6 +339,27 @@ fn next_free_gpt_number(disk_path: &str) -> Result<u32, String> {
     Err("No free GPT partition slots left on disk".to_string())
 }
 
+fn run_quiet(program: &str, args: &[&str]) -> bool {
+    Command::new(program)
+        .args(args)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+pub fn parse_sgdisk_last_usable(output: &str) -> Option<u64> {
+    let lower = output.to_lowercase();
+    let idx = lower.find("last usable sector is ")?;
+    let rest = &output[idx + "last usable sector is ".len()..];
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse::<u64>().ok()
+}
+
+fn sgdisk_last_usable_sector(disk_path: &str) -> Option<u64> {
+    let out = Command::new("sgdisk").args(["-p", disk_path]).output().ok()?;
+    parse_sgdisk_last_usable(&String::from_utf8_lossy(&out.stdout))
+}
+
 fn run_checked(program: &str, args: &[&str], log: &mut dyn FnMut(String)) -> Result<(), String> {
     log(format!("$ {} {}", program, args.join(" ")));
     let out = Command::new(program)
@@ -357,17 +369,17 @@ fn run_checked(program: &str, args: &[&str], log: &mut dyn FnMut(String)) -> Res
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         let stdout = String::from_utf8_lossy(&out.stdout);
-        return Err(format!(
-            "{} failed ({}): {}{}",
-            program,
-            out.status,
-            stderr.trim(),
-            if stderr.trim().is_empty() {
-                stdout.trim()
-            } else {
-                ""
-            }
-        ));
+        let raw = if stderr.trim().is_empty() {
+            stdout.trim()
+        } else {
+            stderr.trim()
+        };
+        let clean = raw
+            .replace(['\r', '\n'], " ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        return Err(format!("{} failed ({}): {}", program, out.status, clean));
     }
     Ok(())
 }
@@ -446,8 +458,8 @@ pub fn prepare_storage(
                     )?;
                     (2, 3)
                 };
-                let _ = Command::new("partprobe").arg(disk_path).status();
-                let _ = Command::new("udevadm").arg("settle").status();
+                let _ = run_quiet("partprobe", &[disk_path]);
+                let _ = run_quiet("udevadm", &["settle"]);
                 let bp = partition_path_for_number(disk_path, boot_num);
                 let rp = partition_path_for_number(disk_path, root_num);
                 wait_for_node(&bp)?;
@@ -481,10 +493,14 @@ pub fn prepare_storage(
                     );
                 }
                 if disk_pt_type == "none" {
+                    run_checked("wipefs", &["-a", disk_path], log)?;
                     run_checked("sgdisk", &["--zap-all", disk_path], log)?;
                 }
-                let start_sec = start_bytes.div_ceil(sec);
-                let end_sec = end_bytes / sec;
+                let start_sec = start_bytes.div_ceil(sec).max(2048);
+                let end_sec_raw = end_bytes / sec;
+                let last_usable = sgdisk_last_usable_sector(disk_path)
+                    .unwrap_or_else(|| end_sec_raw.saturating_sub(2048));
+                let root_end = end_sec_raw.saturating_sub(1).min(last_usable);
                 let esp_sectors = (ESP_SIZE_MIB * 1024 * 1024).div_ceil(sec);
                 let mut cursor_sec = start_sec;
                 if config.firmware == FirmwareMode::Bios {
@@ -515,19 +531,22 @@ pub fn prepare_storage(
                     log,
                 )?;
                 let root_start = boot_end + 1;
+                if root_end <= root_start {
+                    return Err("Not enough usable sectors left after EFI partition".to_string());
+                }
                 let root_num = next_free_gpt_number(disk_path)?;
                 run_checked(
                     "sgdisk",
                     &[
-                        &format!("-n={}:{}:{}", root_num, root_start, end_sec.saturating_sub(1)),
+                        &format!("-n={}:{}:{}", root_num, root_start, root_end),
                         &format!("-t={}:8300", root_num),
                         &format!("-c={}:KYOKAI_ROOT", root_num),
                         disk_path,
                     ],
                     log,
                 )?;
-                let _ = Command::new("partprobe").arg(disk_path).status();
-                let _ = Command::new("udevadm").arg("settle").status();
+                let _ = run_quiet("partprobe", &[disk_path]);
+                let _ = run_quiet("udevadm", &["settle"]);
                 let bp = partition_path_for_number(disk_path, boot_num);
                 let rp = partition_path_for_number(disk_path, root_num);
                 wait_for_node(&bp)?;
@@ -676,7 +695,7 @@ pub fn prepare_storage(
     rollback.push(RollbackAction::Unmount {
         mountpoint: PathBuf::from(format!("{}/boot", MOUNT_ROOT)),
     });
-    let _ = Command::new("udevadm").arg("settle").status();
+    let _ = run_quiet("udevadm", &["settle"]);
     let root_uuid = get_fs_uuid(&root_partition)
         .ok_or_else(|| format!("Could not determine UUID of {}", root_partition))?;
     let boot_uuid = get_fs_uuid(&boot_partition)

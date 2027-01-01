@@ -21,6 +21,8 @@ pub const KYOKAI_ALIASES: &[(&str, &str)] = &[
     ("kyokai-nodatacow", "nodatacow"),
     ("kyokai-welcome", "welcome"),
     ("kyokai-fastfetch", "fastfetch"),
+    ("kyokai-storage", "storage"),
+    ("kyokai-screenshot", "screenshot"),
 ];
 
 pub const DEFAULT_MIRRORS: &[&str] = &[
