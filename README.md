@@ -8,6 +8,7 @@ Arch Linux setup with Btrfs (`zstd:3`), Limine bootloader, and a plain console i
 
 - Docs: https://munumajlu3m.github.io/KyokaiLinux/
 - Release `v1.1.5`: https://github.com/munumaJlu3m/KyokaiLinux/releases/tag/v1.1.5
+- Agent handoff & fresh OS setup: [AGENTS.md](AGENTS.md)
 - Screenshots: [screens.md](screens.md)
 - Telegram: https://t.me/kyokailinux
 
