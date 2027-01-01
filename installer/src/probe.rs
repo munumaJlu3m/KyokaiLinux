@@ -702,6 +702,39 @@ pub fn probe_system() -> SystemProbe {
 }
 
 pub fn get_blkid_tag(partition: &str, tag: &str) -> Option<String> {
+    if let Ok(out) = Command::new("blkid")
+        .args(["-s", tag, "-o", "value", partition])
+        .output()
+        && out.status.success()
+    {
+        let val = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !val.is_empty() {
+            return Some(val);
+        }
+    }
+    let lsblk_col = match tag {
+        "TYPE" => Some("FSTYPE"),
+        "LABEL" => Some("LABEL"),
+        "UUID" => Some("UUID"),
+        "PARTUUID" => Some("PARTUUID"),
+        _ => None,
+    };
+    if let Some(col) = lsblk_col
+        && let Ok(out) = Command::new("lsblk")
+            .args(["-n", "-o", col, partition])
+            .output()
+        && out.status.success()
+    {
+        let val = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if !val.is_empty() {
+            return Some(val);
+        }
+    }
     let out = Command::new("blkid")
         .args(["-p", "-s", tag, "-o", "value", partition])
         .output()
